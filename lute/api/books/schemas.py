@@ -3,6 +3,7 @@
 from flask_smorest.fields import Upload
 from marshmallow import fields, validate
 
+from lute.book.forms import ALLOWED_AUDIO_EXTENSIONS
 from lute.api.filters import TEXT_MODES
 from lute.api.schemas.common import (
     InSchema,
@@ -28,7 +29,6 @@ SORT_FIELDS = [
     "lastRead",
 ]
 SORTS = [f"{f}:{d}" for f in SORT_FIELDS for d in ("asc", "desc")]
-AUDIO_EXTENSIONS = ["mp3", "m4a", "wav", "ogg", "opus", "aac", "flac", "webm"]
 
 # Big enough for any library, small enough that offsets fit in SQLite.
 MAX_PAGE = 1_000_000
@@ -162,7 +162,7 @@ class BookCreateIn(InSchema):
         load_default="paragraphs", validate=validate.OneOf(SPLIT_BY)
     )
     audio_file = Upload(
-        metadata={"description": f"One of: {', '.join(AUDIO_EXTENSIONS)}."}
+        metadata={"description": f"One of: {', '.join(ALLOWED_AUDIO_EXTENSIONS)}."}
     )
 
 
@@ -171,7 +171,7 @@ class AudioFileIn(InSchema):
 
     audio_file = Upload(
         required=True,
-        metadata={"description": f"One of: {', '.join(AUDIO_EXTENSIONS)}."},
+        metadata={"description": f"One of: {', '.join(ALLOWED_AUDIO_EXTENSIONS)}."},
     )
 
 

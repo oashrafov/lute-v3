@@ -212,6 +212,19 @@ def test_replace_and_remove_audio(client, spanish):
 
 
 @pytest.mark.usefixtures("empty_db")
+def test_put_audio_accepts_m4b(client, spanish):
+    "Audiobook files are accepted like the other audio formats."
+    book_id = _book_id(client, spanish)
+    response = client.put(
+        f"/api/books/{book_id}/audio",
+        data={"audioFile": _audio("book.m4b", b"m4b data")},
+        content_type="multipart/form-data",
+    )
+    assert response.status_code == 200, response.json
+    assert response.json["audio"]["filename"].endswith(".m4b")
+
+
+@pytest.mark.usefixtures("empty_db")
 def test_put_audio_requires_a_file(client, spanish):
     "422 without the file."
     book_id = _book_id(client, spanish)

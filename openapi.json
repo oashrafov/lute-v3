@@ -3056,7 +3056,7 @@
             ]
           },
           "audioFile": {
-            "description": "One of: mp3, m4a, wav, ogg, opus, aac, flac, webm.",
+            "description": "One of: mp3, m4a, m4b, wav, ogg, opus, aac, flac, webm.",
             "type": "string",
             "format": "binary"
           }
@@ -3232,7 +3232,7 @@
         "type": "object",
         "properties": {
           "audioFile": {
-            "description": "One of: mp3, m4a, wav, ogg, opus, aac, flac, webm.",
+            "description": "One of: mp3, m4a, m4b, wav, ogg, opus, aac, flac, webm.",
             "type": "string",
             "format": "binary"
           }

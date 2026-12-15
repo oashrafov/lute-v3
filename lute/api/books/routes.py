@@ -14,6 +14,7 @@ from lute.book.service import (
     BookImportException,
     FileTextExtraction,
 )
+from lute.book.forms import ALLOWED_AUDIO_EXTENSIONS
 from lute.book.stats import Service as StatsService
 from lute.read.service import Service as ReadService
 from lute.read.render.service import Service as RenderService
@@ -22,7 +23,6 @@ from lute.api.languages.routes import get_language_or_404
 from lute.api.schemas.common import text_direction
 from lute.api.books.queries import book_page
 from lute.api.books.schemas import (
-    AUDIO_EXTENSIONS,
     AudioFileIn,
     BookCreateIn,
     BookListArgsIn,
@@ -115,8 +115,8 @@ def _clear_audio(book):
 def _check_audio_file(audio_file):
     "Abort with 422 unless the upload is a supported audio file."
     _, ext = os.path.splitext(audio_file.filename or "")
-    if ext.lower().lstrip(".") not in AUDIO_EXTENSIONS:
-        message = f"Must be one of: {', '.join(AUDIO_EXTENSIONS)}."
+    if ext.lower().lstrip(".") not in ALLOWED_AUDIO_EXTENSIONS:
+        message = f"Must be one of: {', '.join(ALLOWED_AUDIO_EXTENSIONS)}."
         abort(422, errors={"multipart": {"audioFile": [message]}})
 
 
