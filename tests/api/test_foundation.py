@@ -148,6 +148,12 @@ def test_spec_has_only_api_schemas(spec):
     assert "PaginationMetadata" not in spec["components"]["schemas"]
 
 
+def test_out_of_range_ids_are_404(client):
+    "Ids beyond SQLite's integer range don't reach the database."
+    for bad in ["0", "9223372036854775808", "-1"]:
+        assert_problem(client.get(f"/api/languages/{bad}"), 404)
+
+
 def test_spec_paths_are_relative_to_the_api_server(spec):
     "Clients use /api as the base url."
     assert spec["openapi"] == "3.0.3"

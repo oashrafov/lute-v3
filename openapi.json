@@ -251,12 +251,233 @@
           "Settings"
         ]
       }
+    },
+    "/languages": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/LanguageListItem"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/DEFAULT_ERROR"
+          }
+        },
+        "summary": "All languages, by name.",
+        "tags": [
+          "Languages"
+        ]
+      },
+      "post": {
+        "responses": {
+          "422": {
+            "$ref": "#/components/responses/UNPROCESSABLE_ENTITY"
+          },
+          "409": {
+            "$ref": "#/components/responses/CONFLICT"
+          },
+          "404": {
+            "$ref": "#/components/responses/NOT_FOUND"
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Language"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/DEFAULT_ERROR"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LanguageCreate"
+              }
+            }
+          }
+        },
+        "summary": "Add a predefined language, and optionally its sample books.",
+        "tags": [
+          "Languages"
+        ]
+      }
+    },
+    "/languages/presets": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Names of the predefined languages that haven't been added yet.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/DEFAULT_ERROR"
+          }
+        },
+        "summary": "Predefined languages that can be added.",
+        "tags": [
+          "Languages"
+        ]
+      }
+    },
+    "/languages/presets/{name}": {
+      "get": {
+        "responses": {
+          "404": {
+            "$ref": "#/components/responses/NOT_FOUND"
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LanguageSettings"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/DEFAULT_ERROR"
+          }
+        },
+        "summary": "Settings of a predefined language.",
+        "tags": [
+          "Languages"
+        ]
+      },
+      "parameters": [
+        {
+          "in": "path",
+          "name": "name",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      ]
+    },
+    "/languages/defaults": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LanguageSettings"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/DEFAULT_ERROR"
+          }
+        },
+        "summary": "Settings for a new language.",
+        "tags": [
+          "Languages"
+        ]
+      }
+    },
+    "/languages/parsers": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Parser"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/DEFAULT_ERROR"
+          }
+        },
+        "summary": "Parsers available on this system.",
+        "tags": [
+          "Languages"
+        ]
+      }
+    },
+    "/languages/{languageId}": {
+      "get": {
+        "responses": {
+          "404": {
+            "$ref": "#/components/responses/NOT_FOUND"
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Language"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/DEFAULT_ERROR"
+          }
+        },
+        "summary": "A language.",
+        "tags": [
+          "Languages"
+        ]
+      },
+      "parameters": [
+        {
+          "in": "path",
+          "name": "languageId",
+          "required": true,
+          "schema": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 9223372036854775807
+          }
+        }
+      ]
     }
   },
   "tags": [
     {
       "name": "Settings",
       "description": "App state, settings and maintenance (demo data, backups)."
+    },
+    {
+      "name": "Languages",
+      "description": ""
     }
   ],
   "openapi": "3.0.3",
@@ -659,6 +880,232 @@
           "directory"
         ],
         "additionalProperties": false
+      },
+      "LanguageListItem": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "textDirection": {
+            "type": "string",
+            "enum": [
+              "ltr",
+              "rtl"
+            ]
+          },
+          "bookCount": {
+            "type": "integer"
+          },
+          "termCount": {
+            "type": "integer",
+            "description": "Terms with a status other than unknown (0)."
+          }
+        },
+        "required": [
+          "bookCount",
+          "id",
+          "name",
+          "termCount",
+          "textDirection"
+        ],
+        "additionalProperties": false
+      },
+      "LanguageCreate": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Name of a predefined language (see /presets)."
+          },
+          "loadStories": {
+            "type": "boolean",
+            "default": true,
+            "description": "Also add the predefined language's sample books."
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "Dictionary": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "description": "Null if unsaved.",
+            "nullable": true
+          },
+          "usedFor": {
+            "type": "string",
+            "enum": [
+              "terms",
+              "sentences"
+            ]
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "embedded",
+              "popup"
+            ],
+            "description": "Shown in the page, or in a popup window."
+          },
+          "url": {
+            "type": "string",
+            "description": "Lookup url, with ### for the text."
+          },
+          "isActive": {
+            "type": "boolean"
+          },
+          "hostname": {
+            "type": "string",
+            "nullable": true
+          },
+          "label": {
+            "type": "string",
+            "description": "Hostname without www.",
+            "nullable": true
+          }
+        },
+        "required": [
+          "hostname",
+          "id",
+          "isActive",
+          "label",
+          "type",
+          "url",
+          "usedFor"
+        ],
+        "additionalProperties": false
+      },
+      "Language": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "showPronunciation": {
+            "type": "boolean"
+          },
+          "textDirection": {
+            "type": "string",
+            "enum": [
+              "ltr",
+              "rtl"
+            ]
+          },
+          "parserType": {
+            "type": "string"
+          },
+          "characterSubstitutions": {
+            "type": "string"
+          },
+          "splitSentencesAt": {
+            "type": "string"
+          },
+          "splitSentencesExceptions": {
+            "type": "string"
+          },
+          "wordCharacters": {
+            "type": "string"
+          },
+          "dictionaries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Dictionary"
+            }
+          },
+          "id": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "characterSubstitutions",
+          "dictionaries",
+          "id",
+          "name",
+          "parserType",
+          "showPronunciation",
+          "splitSentencesAt",
+          "splitSentencesExceptions",
+          "textDirection",
+          "wordCharacters"
+        ],
+        "additionalProperties": false
+      },
+      "LanguageSettings": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "showPronunciation": {
+            "type": "boolean"
+          },
+          "textDirection": {
+            "type": "string",
+            "enum": [
+              "ltr",
+              "rtl"
+            ]
+          },
+          "parserType": {
+            "type": "string"
+          },
+          "characterSubstitutions": {
+            "type": "string"
+          },
+          "splitSentencesAt": {
+            "type": "string"
+          },
+          "splitSentencesExceptions": {
+            "type": "string"
+          },
+          "wordCharacters": {
+            "type": "string"
+          },
+          "dictionaries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Dictionary"
+            }
+          }
+        },
+        "required": [
+          "characterSubstitutions",
+          "dictionaries",
+          "name",
+          "parserType",
+          "showPronunciation",
+          "splitSentencesAt",
+          "splitSentencesExceptions",
+          "textDirection",
+          "wordCharacters"
+        ],
+        "additionalProperties": false
+      },
+      "Parser": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "description": "Value of a language's parserType."
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "type"
+        ],
+        "additionalProperties": false
       }
     },
     "responses": {
@@ -684,6 +1131,16 @@
       },
       "NOT_FOUND": {
         "description": "Not Found",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "UNPROCESSABLE_ENTITY": {
+        "description": "Unprocessable Entity",
         "content": {
           "application/problem+json": {
             "schema": {

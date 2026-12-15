@@ -12,6 +12,7 @@ from apispec.ext.marshmallow.common import resolve_schema_cls
 from flask import request
 from flask_cors import CORS
 from flask_smorest.spec.plugins import FlaskPlugin
+from werkzeug.routing import IntegerConverter
 
 from lute.api.errors import (
     API_PREFIX,
@@ -20,11 +21,38 @@ from lute.api.errors import (
     problem_response,
 )
 from lute.api.settings.routes import bp as settings_bp
+from lute.api.languages.routes import bp as languages_bp
 
 # Version of the api contract.  Bump the major version on breaking changes.
 API_VERSION = "1.0.0"
 
 _SAFE_METHODS = ("GET", "HEAD", "OPTIONS")
+
+
+# SQLite integers are signed 64 bit.
+_MAX_ID = 2**63 - 1
+
+
+class IdConverter(IntegerConverter):
+    """
+    Path parameter for ids and page numbers: <id:bookId>.
+
+    Only matches 1 .. 2^63-1, so other values are 404s rather than
+    database errors.
+    """
+
+    def __init__(self, url_map):
+        super().__init__(url_map, min=1, max=_MAX_ID)
+
+
+def _id_param_schema(converter):
+    "OpenAPI schema of an IdConverter path parameter."
+    return {
+        "type": "integer",
+        "format": "int64",
+        "minimum": converter.min,
+        "maximum": converter.max,
+    }
 
 
 class _ApiFlaskPlugin(FlaskPlugin):
@@ -51,7 +79,7 @@ def _schema_name(schema):
 
 def _blueprints():
     "The api resources, in documentation order."
-    return [settings_bp]
+    return [settings_bp, languages_bp]
 
 
 def _configure(app):
@@ -122,6 +150,7 @@ def init_api(app, cors_origins=None):
     call the api from another origin.
     """
     _configure(app)
+    app.url_map.converters["id"] = IdConverter
     api = LuteApi(
         app,
         spec_kwargs={
@@ -129,6 +158,7 @@ def init_api(app, cors_origins=None):
             "marshmallow_plugin": MarshmallowPlugin(schema_name_resolver=_schema_name),
         },
     )
+    api.register_converter(IdConverter, _id_param_schema)
     for blp in _blueprints():
         api.register_blueprint(blp)
     _init_cross_origin(app, list(cors_origins or []))
