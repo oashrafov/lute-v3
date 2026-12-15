@@ -9,7 +9,7 @@ from flask import Response, current_app, jsonify, send_from_directory
 from flask_smorest import abort
 
 from lute.db import db
-from lute.models.term import Term as DBTerm
+from lute.models.term import Term as DBTerm, TermTextChangedException
 from lute.read.service import Service as ReadService
 from lute.term.model import Repository, ReferencesRepository
 from lute.api.blueprint import api_blueprint
@@ -161,7 +161,13 @@ def create_term(fields):
         abort(409, message=f"Term {fields['text']} already exists.")
     term = repo.find_or_new(fields["language_id"], fields["text"])
     _set_fields(term, fields)
-    return term_detail(_save(repo, term))
+    try:
+        saved = _save(repo, term)
+    except TermTextChangedException:
+        # Saving looks the term up by its text parsed again, which for some
+        # texts (e.g. with unusual spaces) is an existing term's text.
+        abort(409, message=f"Term {fields['text']} already exists.")
+    return term_detail(saved)
 
 
 @bp.route("/<id:termId>", methods=["GET"])

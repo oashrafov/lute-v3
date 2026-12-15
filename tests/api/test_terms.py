@@ -96,6 +96,14 @@ def test_create_duplicate_term_is_409(client, spanish):
 
 
 @pytest.mark.usefixtures("empty_db")
+def test_create_term_that_parses_to_an_existing_term_is_409(client, classical_chinese):
+    "Parsed twice, as saving does, the text is the saved term's text."
+    _term_id(client, classical_chinese, "\u00e4")
+    text = "\u2002\u2007\u00b6\u2006\u00e4"
+    assert_problem(_create(client, classical_chinese, text), 409)
+
+
+@pytest.mark.usefixtures("empty_db")
 def test_create_term_in_missing_language_is_404(client, spanish):
     "No such language."
     response = client.post("/api/terms", json={"languageId": 9999, "text": "x"})
