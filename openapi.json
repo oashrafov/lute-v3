@@ -3691,6 +3691,7 @@
           "status": {
             "type": "integer",
             "enum": [
+              0,
               1,
               2,
               3,
@@ -3698,7 +3699,8 @@
               5,
               98,
               99
-            ]
+            ],
+            "description": "0 makes the terms unknown again."
           }
         },
         "required": [

@@ -198,7 +198,10 @@ class TermUpdateIn(_TermFieldsIn):
 class StatusChangeIn(JsonInSchema):
     "The changes of a bulk update."
 
-    status = _user_status_field(required=True)
+    status = status_field(
+        required=True,
+        metadata={"description": "0 makes the terms unknown again."},
+    )
 
 
 class BulkUpdateIn(JsonInSchema):

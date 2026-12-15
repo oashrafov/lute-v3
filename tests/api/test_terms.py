@@ -205,11 +205,24 @@ def test_bulk_update(client, spanish):
     assert client.get(f"/api/terms/{ids[0]}").json["status"] == 99
 
 
+@pytest.mark.usefixtures("empty_db")
+def test_bulk_update_to_unknown(client, spanish):
+    "Status 0 makes terms unknown again; they keep their other fields."
+    term_id = _term_id(client, spanish, "gato", translation="cat")
+    response = client.post(
+        "/api/terms/bulk-update", json={"ids": [term_id], "changes": {"status": 0}}
+    )
+    assert response.status_code == 204
+    term = client.get(f"/api/terms/{term_id}").json
+    assert term["status"] == 0
+    assert term["translation"] == "cat"
+
+
 @pytest.mark.parametrize(
     "body,field",
     [
         ({"ids": [], "changes": {"status": 1}}, "ids"),
-        ({"ids": [1], "changes": {"status": 0}}, "changes.status"),
+        ({"ids": [1], "changes": {"status": 6}}, "changes.status"),
         ({"ids": [1], "changes": {}}, "changes.status"),
         ({"ids": [1]}, "changes"),
         ({"ids": ["1"], "changes": {"status": 1}}, "ids.0"),
