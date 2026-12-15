@@ -40,7 +40,9 @@ bp = api_blueprint(
 def get_app_state():
     "What the app needs on startup."
     demo = DemoService(db.session)
-    languages = db.session.scalars(select(Language).order_by(Language.name)).all()
+    languages = db.session.execute(
+        select(Language.id, Language.name).order_by(Language.name)
+    ).all()
     return {
         "has_languages": len(languages) > 0,
         "has_books": db.session.scalar(select(select(Book.id).exists())),
@@ -137,11 +139,14 @@ def get_theme():
 def get_shortcuts():
     "Keyboard shortcuts, by category."
     descriptions = hotkey_descriptions()
-    settings = {s.key: s.value for s in db.session.query(UserSetting).all()}
+    query = select(UserSetting.key, UserSetting.value).where(
+        UserSetting.key.in_(descriptions.keys())
+    )
+    keys = dict(db.session.execute(query).all())
     return [
         {
             "id": hotkey,
-            "key": settings.get(hotkey) or None,
+            "key": keys.get(hotkey) or None,
             "category": category,
             "description": descriptions[hotkey],
         }
@@ -160,6 +165,11 @@ def _list_backups(backup_dir):
         return []
     backups.sort(reverse=True)
     return backups
+
+
+def _find_backup(backup_dir, name):
+    "The backup with the file name, or None."
+    return next((b for b in _list_backups(backup_dir) if b.name == name), None)
 
 
 @bp.route("/backups", methods=["GET"])
@@ -197,14 +207,10 @@ def create_backup():
 @bp.alt_response(404, response="NOT_FOUND")
 def download_backup(name):
     "Download a backup."
-    matches = [
-        b for b in _list_backups(_backup_settings().backup_dir) if b.name == name
-    ]
-    if not matches:
+    backup = _find_backup(_backup_settings().backup_dir, name)
+    if backup is None:
         abort(404, message=f"No backup named {name}.")
-    return send_file(
-        matches[0].filepath, as_attachment=True, mimetype="application/gzip"
-    )
+    return send_file(backup.filepath, as_attachment=True, mimetype="application/gzip")
 
 
 def _demo_or_409():
