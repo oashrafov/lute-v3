@@ -4,6 +4,8 @@ Blueprints for api resources.
 
 import re
 import flask_smorest
+from webargs.flaskparser import FlaskParser
+from webargs.multidictproxy import MultiDictProxy
 
 # Invalid query, path or header parameters are a bad request (400).
 # Invalid bodies are 422, flask-smorest's default.
@@ -13,6 +15,31 @@ _PARAMETER_LOCATIONS = ("query", "querystring", "path", "view_args", "headers")
 def snake_case(s):
     "camelCase to snake_case."
     return re.sub(r"(?<!^)(?=[A-Z])", "_", s).lower()
+
+
+class _Parser(FlaskParser):
+    """
+    Adds the "multipart" location: form fields and files together.
+
+    flask-smorest documents one request body per operation, so a
+    multipart body (fields and files) is one schema in one location.
+    """
+
+    __location_map__ = {"multipart": "load_multipart", **FlaskParser.__location_map__}
+
+    def load_multipart(self, req, schema):
+        "Form fields and files."
+        data = req.form.copy()
+        data.update(req.files)
+        return MultiDictProxy(data, schema)
+
+
+_PARSER = _Parser()
+
+_CONTENT_TYPES = dict(
+    flask_smorest.Blueprint.DEFAULT_LOCATION_CONTENT_TYPE_MAPPING,
+    multipart="multipart/form-data",
+)
 
 
 def _snake_case_view_args(_endpoint, values):
@@ -48,10 +75,15 @@ def api_blueprint(name, import_name, url_prefix, **kwargs):
 
     Invalid query, path or header parameters are 400s, invalid bodies
     422s.
+
+    Besides webargs' locations, arguments can be in "multipart": a
+    multipart/form-data body of fields and files.
     """
     blp = flask_smorest.Blueprint(
         name, import_name, url_prefix=f"/api{url_prefix}", **kwargs
     )
+    blp.ARGUMENTS_PARSER = _PARSER
+    blp.DEFAULT_LOCATION_CONTENT_TYPE_MAPPING = _CONTENT_TYPES
     blp.url_value_preprocessor(_snake_case_view_args)
     blp.arguments = _parameter_errors_are_400(blp.arguments)
     return blp

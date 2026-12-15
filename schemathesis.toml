@@ -1,0 +1,32 @@
+# Contract tests of the api, run in CI (.github/workflows/api.yml):
+#
+#   schemathesis run http://localhost:5001/api/openapi.json --checks all
+#
+# Exceptions to the checks, for behaviour the OpenAPI schema can't
+# express.  Each entry names one operation: separate include-path and
+# include-method keys would be OR-ed.
+
+# Fetches the given url from the internet.
+[[operations]]
+include-name = "POST /books/import/url"
+enabled = false
+
+# Uploads must be of a supported file type (by extension), so a
+# schema-valid upload of another type is a 422.
+[[operations]]
+include-name = "POST /books"
+checks.positive_data_acceptance.expected-statuses = ["2xx", "404", "409", "422"]
+
+[[operations]]
+include-name = "PUT /books/{bookId}/audio"
+checks.positive_data_acceptance.expected-statuses = ["2xx", "404", "409", "422"]
+
+[[operations]]
+include-name = "POST /books/import/file"
+checks.positive_data_acceptance.expected-statuses = ["2xx", "404", "409", "422"]
+
+# A book's audio is a 404 until audio is added to the book, which the
+# stateful phase takes for a missing created resource.
+[[operations]]
+include-name = "GET /books/{bookId}/audio"
+phases.stateful.enabled = false

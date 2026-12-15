@@ -15,7 +15,7 @@ API_PREFIX = "/api"
 PROBLEM_CONTENT_TYPE = "application/problem+json"
 
 # webargs location names to the names used in errors[].location.
-_LOCATIONS = {"querystring": "query", "view_args": "path"}
+_LOCATIONS = {"querystring": "query", "view_args": "path", "multipart": "form"}
 
 
 def is_api_request():

@@ -41,10 +41,8 @@ class BookDataFromUrl:
 class FileTextExtraction:
     "Utility to extract text from various file formats."
 
-    def get_file_content(self, filename, filestream):
-        """
-        Get the content of the file.
-        """
+    def import_notice(self, filename):
+        "Something the user should know about importing this file, or None."
         _, ext = os.path.splitext(filename)
         ext = (ext or "").lower()
 
@@ -54,9 +52,23 @@ class FileTextExtraction:
             Please be aware of this while reading.
             """
         }
-        msg = messages.get(ext)
+        return messages.get(ext)
+
+    def get_file_content(self, filename, filestream):
+        """
+        Get the content of the file, flashing the import notice if any.
+        """
+        msg = self.import_notice(filename)
         if msg is not None:
             flash(msg, "notice")
+        return self.extract_text(filename, filestream)
+
+    def extract_text(self, filename, filestream):
+        """
+        Get the content of the file.
+        """
+        _, ext = os.path.splitext(filename)
+        ext = (ext or "").lower()
 
         handlers = {
             ".txt": self._get_textfile_content,

@@ -12,7 +12,10 @@ Conventions:
   non-optional generated types.
 """
 
-from marshmallow import Schema, fields, validate
+from marshmallow import Schema, ValidationError, fields, pre_load, validate
+
+# SQLite integers are signed 64 bit: larger values can't be bound.
+SQLITE_MAX_INT = 2**63 - 1
 
 # Term statuses: 0 unknown, 1-5 learning, 98 ignored, 99 well known.
 STATUSES = [0, 1, 2, 3, 4, 5, 98, 99]
@@ -38,7 +41,70 @@ class CamelSchema(Schema):
 
 
 class InSchema(CamelSchema):
-    "Request schema (body, query or form)."
+    """
+    Request schema for query parameters or a multipart form.
+
+    Their values are strings, converted to the field types.
+    """
+
+
+def _json_type_error(field, value):
+    "Message if value isn't of the JSON type of the field, else None."
+    if isinstance(field, fields.Boolean):
+        ok, name = isinstance(value, bool), "boolean"
+    elif isinstance(field, fields.Integer):
+        ok = isinstance(value, int) or (isinstance(value, float) and value.is_integer())
+        ok, name = ok and not isinstance(value, bool), "integer"
+    elif isinstance(field, fields.Number):
+        ok = isinstance(value, (int, float)) and not isinstance(value, bool)
+        name = "number"
+    elif isinstance(field, fields.List):
+        ok, name = isinstance(value, list), "array"
+    elif isinstance(field, (fields.Nested, fields.Dict)):
+        ok, name = isinstance(value, dict), "object"
+    else:
+        ok, name = isinstance(value, str), "string"
+    return None if ok else f"Not a valid {name}."
+
+
+def _json_type_errors(field, value):
+    "Type errors of value (and its items) for field, as marshmallow messages."
+    message = _json_type_error(field, value)
+    if message is not None:
+        return [message]
+    if isinstance(field, fields.List):
+        items = {}
+        for i, item in enumerate(value):
+            if item is not None:
+                item_errors = _json_type_errors(field.inner, item)
+                if item_errors:
+                    items[i] = item_errors
+        return items or None
+    return None
+
+
+class JsonInSchema(CamelSchema):
+    """
+    Request schema for a JSON body.
+
+    Values must already have the JSON type of their field: they aren't
+    converted (no "1" for 1, or 0 for false).
+    """
+
+    @pre_load
+    def _check_json_types(self, data, **_kwargs):
+        if not isinstance(data, dict):
+            return data
+        errors = {}
+        for field in self.load_fields.values():
+            value = data.get(field.data_key, None)
+            if value is not None:
+                field_errors = _json_type_errors(field, value)
+                if field_errors:
+                    errors[field.data_key] = field_errors
+        if errors:
+            raise ValidationError(errors)
+        return data
 
 
 class OutSchema(CamelSchema):
@@ -52,6 +118,30 @@ class OutSchema(CamelSchema):
     def on_bind_field(self, field_name, field_obj):
         super().on_bind_field(field_name, field_obj)
         field_obj.required = True
+
+
+class LocalDateTime(fields.DateTime):
+    """
+    A date and time with its UTC offset.
+
+    Lute stores naive local times; they are output with the local
+    offset, as RFC 3339 requires.
+    """
+
+    def _serialize(self, value, attr, obj, **kwargs):
+        if value is not None and value.tzinfo is None:
+            value = value.astimezone()
+        return super()._serialize(value, attr, obj, **kwargs)
+
+
+def id_field(**kwargs):
+    "An id (of a book, language, term...)."
+    return fields.Integer(validate=validate.Range(min=1, max=SQLITE_MAX_INT), **kwargs)
+
+
+def count_field(**kwargs):
+    "A non-negative integer that fits in SQLite."
+    return fields.Integer(validate=validate.Range(min=0, max=SQLITE_MAX_INT), **kwargs)
 
 
 def status_field(**kwargs):

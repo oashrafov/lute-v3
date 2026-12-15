@@ -2,7 +2,7 @@
 
 from marshmallow import fields, validate
 
-from lute.api.schemas.common import InSchema, OutSchema, text_direction_field
+from lute.api.schemas.common import JsonInSchema, OutSchema, text_direction_field
 
 
 class LanguageListItemOut(OutSchema):
@@ -61,7 +61,7 @@ class ParserOut(OutSchema):
     name = fields.String()
 
 
-class LanguageCreateIn(InSchema):
+class LanguageCreateIn(JsonInSchema):
     "Create a language from a predefined language."
 
     name = fields.String(

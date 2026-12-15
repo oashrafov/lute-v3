@@ -20,17 +20,15 @@ from lute.api.errors import (
     is_api_request,
     problem_response,
 )
+from lute.api.schemas.common import SQLITE_MAX_INT
 from lute.api.settings.routes import bp as settings_bp
 from lute.api.languages.routes import bp as languages_bp
+from lute.api.books.routes import bp as books_bp
 
 # Version of the api contract.  Bump the major version on breaking changes.
 API_VERSION = "1.0.0"
 
 _SAFE_METHODS = ("GET", "HEAD", "OPTIONS")
-
-
-# SQLite integers are signed 64 bit.
-_MAX_ID = 2**63 - 1
 
 
 class IdConverter(IntegerConverter):
@@ -42,7 +40,7 @@ class IdConverter(IntegerConverter):
     """
 
     def __init__(self, url_map):
-        super().__init__(url_map, min=1, max=_MAX_ID)
+        super().__init__(url_map, min=1, max=SQLITE_MAX_INT)
 
 
 def _id_param_schema(converter):
@@ -77,9 +75,24 @@ def _schema_name(schema):
     return name
 
 
+def _nullable_ref(_converter, field, ret):
+    """
+    Document a nullable nested schema as {allOf: [ref], nullable: true}.
+
+    apispec writes anyOf [ref, {type: object, nullable: true}], which
+    generated clients type as Ref | {} | null rather than Ref | null.
+    """
+    any_of = ret.get("anyOf", [])
+    refs = [s for s in any_of if "$ref" in s]
+    if field.allow_none and len(any_of) == 2 and len(refs) == 1:
+        del ret["anyOf"]
+        return {"allOf": refs, "nullable": True}
+    return {}
+
+
 def _blueprints():
     "The api resources, in documentation order."
-    return [settings_bp, languages_bp]
+    return [settings_bp, languages_bp, books_bp]
 
 
 def _configure(app):
@@ -151,13 +164,15 @@ def init_api(app, cors_origins=None):
     """
     _configure(app)
     app.url_map.converters["id"] = IdConverter
+    ma_plugin = MarshmallowPlugin(schema_name_resolver=_schema_name)
     api = LuteApi(
         app,
         spec_kwargs={
             "flask_plugin": _ApiFlaskPlugin(),
-            "marshmallow_plugin": MarshmallowPlugin(schema_name_resolver=_schema_name),
+            "marshmallow_plugin": ma_plugin,
         },
     )
+    ma_plugin.converter.add_attribute_function(_nullable_ref)
     api.register_converter(IdConverter, _id_param_schema)
     for blp in _blueprints():
         api.register_blueprint(blp)

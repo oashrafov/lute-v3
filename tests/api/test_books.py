@@ -1,0 +1,491 @@
+"""
+Book endpoints.
+"""
+
+from io import BytesIO
+import pytest
+import requests
+
+from lute.db import db
+from lute.models.term import Term
+from tests.api.utils import assert_problem, problem_fields
+
+
+def _create(client, language, **fields):
+    "POST a new book, return the response."
+    data = {"title": "Hola", "text": "Hola. Adiós amigo.", "languageId": language.id}
+    data.update(fields)
+    return client.post("/api/books", data=data, content_type="multipart/form-data")
+
+
+def _book_id(client, language, **fields):
+    response = _create(client, language, **fields)
+    assert response.status_code == 201, response.json
+    return response.json["id"]
+
+
+def _audio(name="a.mp3", content=b"ID3 fake mp3 data"):
+    return (BytesIO(content), name)
+
+
+def _list(client, query=""):
+    response = client.get(f"/api/books?{query}")
+    assert response.status_code == 200, response.json
+    return response.json
+
+
+def _titles(body):
+    return [b["title"] for b in body["data"]]
+
+
+## Create, get
+
+
+@pytest.mark.usefixtures("empty_db")
+def test_create_book(client, spanish):
+    "Created with its pages, tags and settings."
+    response = _create(
+        client,
+        spanish,
+        title="Cuento",
+        text="Uno.\n---\nDos.\n---\nTres.",
+        sourceUri="https://example.com",
+        tags=["b", "a"],
+        wordsPerPage="100",
+    )
+    assert response.status_code == 201
+    body = response.json
+    assert body == {
+        "id": body["id"],
+        "title": "Cuento",
+        "languageId": spanish.id,
+        "languageName": "Spanish",
+        "textDirection": "ltr",
+        "sourceUri": "https://example.com",
+        "pageCount": 3,
+        "currentPage": 1,
+        "tags": ["a", "b"],
+        "archived": False,
+        "audio": None,
+    }
+    assert client.get(f"/api/books/{body['id']}").json == body
+
+
+@pytest.mark.usefixtures("empty_db")
+def test_create_book_with_audio(client, spanish):
+    "The audio is saved and served."
+    response = _create(client, spanish, audioFile=_audio())
+    assert response.status_code == 201
+    audio = response.json["audio"]
+    assert audio["filename"].endswith(".mp3")
+    assert audio["position"] == 0
+    assert audio["bookmarks"] == []
+
+    book_id = response.json["id"]
+    served = client.get(f"/api/books/{book_id}/audio")
+    assert served.status_code == 200
+    assert served.data == b"ID3 fake mp3 data"
+    ranged = client.get(f"/api/books/{book_id}/audio", headers={"Range": "bytes=0-2"})
+    assert ranged.status_code == 206
+    assert ranged.data == b"ID3"
+
+
+@pytest.mark.parametrize(
+    "fields,field",
+    [
+        ({"title": ""}, "title"),
+        ({"text": ""}, "text"),
+        ({"languageId": "9999"}, "languageId"),
+        ({"languageId": "x"}, "languageId"),
+        ({"splitBy": "chapters"}, "splitBy"),
+        ({"wordsPerPage": "0"}, "wordsPerPage"),
+        ({"extra": "1"}, "extra"),
+        ({"audioFile": _audio("notes.txt")}, "audioFile"),
+    ],
+)
+@pytest.mark.usefixtures("empty_db")
+def test_create_book_validation(client, spanish, fields, field):
+    "Invalid fields are 422s naming the field."
+    response = _create(client, spanish, **fields)
+    assert_problem(response, 422)
+    assert ("form", field) in problem_fields(response)
+
+
+def test_get_missing_book_is_404(client):
+    "No such book."
+    assert_problem(client.get("/api/books/9999"), 404)
+
+
+## Update, delete
+
+
+@pytest.mark.usefixtures("empty_db")
+def test_update_book(client, spanish):
+    "Only the given fields change."
+    book_id = _book_id(client, spanish, sourceUri="https://example.com", tags=["a"])
+    response = client.patch(
+        f"/api/books/{book_id}",
+        json={"title": "Nuevo", "sourceUri": None, "tags": ["z", "y"]},
+    )
+    assert response.status_code == 200
+    body = response.json
+    assert body["title"] == "Nuevo"
+    assert body["sourceUri"] is None
+    assert body["tags"] == ["y", "z"]
+    assert body["archived"] is False
+
+
+@pytest.mark.usefixtures("empty_db")
+def test_update_audio_position_and_bookmarks(client, spanish):
+    "Position 0 and bookmarks round trip."
+    book_id = _book_id(client, spanish, audioFile=_audio())
+    url = f"/api/books/{book_id}"
+    client.patch(url, json={"audioPosition": 12.5, "audioBookmarks": [1.5, 3]})
+    assert client.get(url).json["audio"]["bookmarks"] == [1.5, 3.0]
+    body = client.patch(url, json={"audioPosition": 0}).json
+    assert body["audio"]["position"] == 0
+    assert body["audio"]["bookmarks"] == [1.5, 3.0]
+
+
+@pytest.mark.parametrize(
+    "changes,field",
+    [
+        ({"title": ""}, "title"),
+        ({"archived": "maybe"}, "archived"),
+        ({"archived": 0}, "archived"),
+        ({"audioPosition": "1"}, "audioPosition"),
+        ({"tags": "a"}, "tags"),
+        ({"tags": [1]}, "tags.0"),
+        ({"audioBookmarks": [True]}, "audioBookmarks.0"),
+        ({"audioPosition": -1}, "audioPosition"),
+        ({"audioBookmarks": ["x"]}, "audioBookmarks.0"),
+        ({"id": 3}, "id"),
+    ],
+)
+@pytest.mark.usefixtures("empty_db")
+def test_update_book_validation(client, spanish, changes, field):
+    "Invalid changes are 422s."
+    book_id = _book_id(client, spanish)
+    response = client.patch(f"/api/books/{book_id}", json=changes)
+    assert_problem(response, 422)
+    assert ("json", field) in problem_fields(response)
+
+
+@pytest.mark.usefixtures("empty_db")
+def test_delete_book(client, spanish):
+    "Gone."
+    book_id = _book_id(client, spanish)
+    response = client.delete(f"/api/books/{book_id}")
+    assert response.status_code == 204
+    assert response.data == b""
+    assert_problem(client.get(f"/api/books/{book_id}"), 404)
+    assert_problem(client.delete(f"/api/books/{book_id}"), 404)
+
+
+## Audio
+
+
+@pytest.mark.usefixtures("empty_db")
+def test_replace_and_remove_audio(client, spanish):
+    "PUT replaces the audio and resets the position; DELETE removes it."
+    book_id = _book_id(client, spanish)
+    url = f"/api/books/{book_id}/audio"
+    assert_problem(client.get(url), 404)
+
+    response = client.put(
+        url,
+        data={"audioFile": _audio("b.ogg", b"OggS")},
+        content_type="multipart/form-data",
+    )
+    assert response.status_code == 200
+    assert response.json["audio"]["filename"].endswith(".ogg")
+    assert client.get(url).data == b"OggS"
+
+    assert client.delete(url).status_code == 204
+    assert client.get(f"/api/books/{book_id}").json["audio"] is None
+    assert_problem(client.get(url), 404)
+
+
+@pytest.mark.usefixtures("empty_db")
+def test_put_audio_requires_a_file(client, spanish):
+    "422 without the file."
+    book_id = _book_id(client, spanish)
+    response = client.put(
+        f"/api/books/{book_id}/audio", data={}, content_type="multipart/form-data"
+    )
+    assert_problem(response, 422)
+    assert ("form", "audioFile") in problem_fields(response)
+
+
+## Lists
+
+
+@pytest.fixture(name="library")
+def fixture_library(client, empty_db, spanish, english):
+    "A few books."
+    return {
+        "gato": _book_id(client, spanish, title="El gato", tags=["animal"]),
+        "perro": _book_id(client, spanish, title="El perro", tags=["animal", "fav"]),
+        "cat": _book_id(client, english, title="The cat", text="The cat sat."),
+        "pct": _book_id(client, english, title="100% fun_stuff", text="Fun."),
+    }
+
+
+def test_list_active_shelf_by_default(client, library):
+    "Active books, newest first by id when unsorted; shelf counts."
+    client.patch(f"/api/books/{library['cat']}", json={"archived": True})
+    body = _list(client)
+    assert sorted(_titles(body)) == ["100% fun_stuff", "El gato", "El perro"]
+    assert body["totalCount"] == 4
+    assert body["filteredCount"] == 3
+    assert body["activeCount"] == 3
+    assert body["archivedCount"] == 1
+    assert _titles(_list(client, "shelf=archived")) == ["The cat"]
+    assert len(_list(client, "shelf=all")["data"]) == 4
+
+
+def test_list_item(client, library, spanish):
+    "Item fields."
+    item = _list(client, f"ids={library['perro']}")["data"][0]
+    assert item == {
+        "id": library["perro"],
+        "title": "El perro",
+        "languageId": spanish.id,
+        "languageName": "Spanish",
+        "textDirection": "ltr",
+        "sourceUri": None,
+        "audioFilename": None,
+        "wordCount": 3,
+        "pageCount": 1,
+        "currentPage": 1,
+        "tags": ["animal", "fav"],
+        "archived": False,
+        "completed": False,
+        "unknownPercent": None,
+        "lastRead": None,
+    }
+
+
+@pytest.mark.parametrize(
+    "query,expected",
+    [
+        ("sort=title:asc", ["100% fun_stuff", "El gato", "El perro", "The cat"]),
+        ("sort=title:desc", ["The cat", "El perro", "El gato", "100% fun_stuff"]),
+        (
+            "sort=languageName:asc&sort=title:desc",
+            ["The cat", "100% fun_stuff", "El perro", "El gato"],
+        ),
+        ("q=cat&sort=title:asc", ["The cat"]),
+        ("q=spanish&sort=title:asc", ["El gato", "El perro"]),
+        ("q=fav", ["El perro"]),
+        ("title=el&titleMode=startsWith&sort=title:asc", ["El gato", "El perro"]),
+        ("title=cat&titleMode=endsWith", ["The cat"]),
+        ("title=the cat&titleMode=equals", ["The cat"]),
+        ("title=%25", ["100% fun_stuff"]),
+        ("title=_&sort=title:asc", ["100% fun_stuff"]),
+        ("title=' OR 1=1 --", []),
+        ("tags=anim&tagsMode=startsWith&sort=title:asc", ["El gato", "El perro"]),
+        ("tags=fav&tagsMode=equals", ["El perro"]),
+        ("wordCountMin=3&sort=title:asc", ["El gato", "El perro", "The cat"]),
+        ("wordCountMax=1", ["100% fun_stuff"]),
+        ("lastReadFrom=2000-01-01", []),
+    ],
+)
+def test_list_filters_and_sorts(client, library, query, expected):
+    "Filters are combined; LIKE wildcards in values are literal."
+    assert library
+    assert _titles(_list(client, query)) == expected
+
+
+def test_list_language_and_ids_filters(client, library, english):
+    "By language, by ids."
+    body = _list(client, f"languageId={english.id}&sort=title:asc")
+    assert _titles(body) == ["100% fun_stuff", "The cat"]
+    body = _list(client, f"ids={library['gato']}&ids={library['cat']}&sort=title:asc")
+    assert _titles(body) == ["El gato", "The cat"]
+
+
+def test_list_pages(client, library):
+    "page and pageSize; filteredCount covers all pages."
+    assert library
+    body = _list(client, "sort=title:asc&pageSize=3&page=2")
+    assert _titles(body) == ["The cat"]
+    assert body["filteredCount"] == 4
+    assert _list(client, "pageSize=3&page=9")["data"] == []
+
+
+@pytest.mark.parametrize(
+    "query,field",
+    [
+        ("sort=title", "sort.0"),
+        ("sort=BkID:asc", "sort.0"),
+        ("shelf=trash", "shelf"),
+        ("pageSize=0", "pageSize"),
+        ("pageSize=501", "pageSize"),
+        ("page=0", "page"),
+        ("titleMode=like", "titleMode"),
+        ("wordCountMin=-1", "wordCountMin"),
+        ("wordCountMin=99999999999999999999", "wordCountMin"),
+        ("ids=0", "ids.0"),
+        ("lastReadFrom=yesterday", "lastReadFrom"),
+    ],
+)
+def test_list_parameter_validation(client, query, field):
+    "Invalid parameters are 400s naming the parameter."
+    response = client.get(f"/api/books?{query}")
+    assert_problem(response, 400)
+    assert ("query", field) in problem_fields(response)
+
+
+## Pages
+
+
+@pytest.mark.usefixtures("empty_db")
+def test_get_page_is_read_only(client, spanish):
+    "Text items; words carry their term, other items have word null."
+    book_id = _book_id(client, spanish, text="Hola gato.\n---\nAdiós.")
+    response = client.get(f"/api/books/{book_id}/pages/1")
+    assert response.status_code == 200
+    page = response.json
+    assert page["pageNum"] == 1
+    assert page["text"] == "Hola gato."
+    items = [ti for para in page["paragraphs"] for sentence in para for ti in sentence]
+    words = [ti for ti in items if ti["word"] is not None]
+    assert [ti["text"] for ti in words] == ["Hola", "gato"]
+    assert words[0]["word"] == {"id": None, "status": 0, "languageId": spanish.id}
+    assert all(ti["word"] is None for ti in items if ti["text"] in (" ", "."))
+    assert db.session.query(Term).count() == 0
+    assert client.get(f"/api/books/{book_id}").json["currentPage"] == 1
+
+
+@pytest.mark.usefixtures("empty_db")
+def test_open_page(client, spanish):
+    "Opening makes it the current page and saves its new terms."
+    book_id = _book_id(client, spanish, text="Hola gato.\n---\nAdiós.")
+    response = client.post(f"/api/books/{book_id}/pages/2/open")
+    assert response.status_code == 200
+    words = [
+        ti["word"]
+        for para in response.json["paragraphs"]
+        for sentence in para
+        for ti in sentence
+        if ti["word"] is not None
+    ]
+    assert len(words) == 1
+    assert words[0]["id"] is not None
+    assert client.get(f"/api/books/{book_id}").json["currentPage"] == 2
+    item = _list(client, f"ids={book_id}")["data"][0]
+    assert item["currentPage"] == 2
+    assert item["lastRead"] is not None
+
+
+@pytest.mark.usefixtures("empty_db")
+def test_page_out_of_range_is_404(client, spanish):
+    "No such page."
+    book_id = _book_id(client, spanish)
+    assert_problem(client.get(f"/api/books/{book_id}/pages/2"), 404)
+    assert_problem(client.post(f"/api/books/{book_id}/pages/2/open"), 404)
+    assert_problem(client.post(f"/api/books/{book_id}/pages/2/read", json={}), 404)
+    assert_problem(client.get(f"/api/books/{book_id}/pages/0"), 404)
+
+
+@pytest.mark.usefixtures("empty_db")
+def test_mark_page_read(client, spanish):
+    "Read; the rest as known if asked; the last page read completes the book."
+    book_id = _book_id(client, spanish, text="Hola gato.")
+    url = f"/api/books/{book_id}/pages/1/read"
+    response = client.post(url, json={"markRestAsKnown": True})
+    assert response.status_code == 204
+    statuses = {t.text_lc: t.status for t in db.session.query(Term).all()}
+    assert statuses == {"hola": 99, "gato": 99}
+    assert _list(client, f"ids={book_id}")["data"][0]["completed"] is True
+    assert client.post(url, json={}).status_code == 204
+
+
+@pytest.mark.usefixtures("empty_db")
+def test_stats(client, spanish):
+    "Distinct terms by status, 98 counted as 99."
+    book_id = _book_id(client, spanish, text="Hola gato. Hola perro.")
+    client.post(f"/api/books/{book_id}/pages/1/open")
+    gato = db.session.query(Term).filter(Term.text_lc == "gato").one()
+    gato.status = 98
+    db.session.commit()
+
+    response = client.get(f"/api/books/{book_id}/stats")
+    assert response.status_code == 200
+    counts = {s["status"]: s["wordCount"] for s in response.json}
+    assert counts[0] == 2
+    assert counts[99] == 1
+    assert 98 not in counts
+    assert sum(s["percentage"] for s in response.json) == pytest.approx(100)
+    item = _list(client, f"ids={book_id}")["data"][0]
+    assert item["unknownPercent"] == 67
+
+
+## Import
+
+
+def test_import_text_file(client):
+    "The file's text."
+    response = client.post(
+        "/api/books/import/file",
+        data={"file": (BytesIO("Hola.\n".encode("utf-8")), "hola.txt")},
+        content_type="multipart/form-data",
+    )
+    assert response.status_code == 200
+    assert response.json == {"text": "Hola.", "notice": None}
+
+
+@pytest.mark.parametrize(
+    "name,content", [("hola.doc", b"Hola"), ("empty.txt", b"  "), (None, b"x")]
+)
+def test_import_bad_file_is_422(client, name, content):
+    "Unsupported or empty."
+    data = {"file": (BytesIO(content), name)} if name else {}
+    response = client.post(
+        "/api/books/import/file", data=data, content_type="multipart/form-data"
+    )
+    assert_problem(response, 422)
+    assert ("form", "file") in problem_fields(response)
+
+
+class _FakeResponse:
+    "A requests.Response stand-in."
+
+    text = (
+        "<html><title>Una página</title><body><p>Hola.</p><p>Adiós.</p></body></html>"
+    )
+
+    def raise_for_status(self):
+        "OK."
+
+
+def test_import_url(client, monkeypatch):
+    "Title and text of the page."
+    monkeypatch.setattr(requests, "get", lambda url, timeout: _FakeResponse())
+    response = client.post("/api/books/import/url", json={"url": "https://x.com/a"})
+    assert response.status_code == 200
+    assert response.json == {
+        "title": "Una página",
+        "sourceUri": "https://x.com/a",
+        "text": "Hola.\n\nAdiós.",
+    }
+
+
+def test_import_url_failure_is_422(client, monkeypatch):
+    "Couldn't get the page."
+
+    def _fail(url, timeout):
+        raise requests.exceptions.ConnectionError(f"no {url} in {timeout}")
+
+    monkeypatch.setattr(requests, "get", _fail)
+    response = client.post("/api/books/import/url", json={"url": "https://x.com/a"})
+    assert_problem(response, 422)
+
+
+@pytest.mark.parametrize("url", ["", "ftp://x.com/a", "not a url"])
+def test_import_url_validation(client, url):
+    "http(s) urls only."
+    response = client.post("/api/books/import/url", json={"url": url})
+    assert_problem(response, 422)
+    assert ("json", "url") in problem_fields(response)

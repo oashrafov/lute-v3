@@ -468,6 +468,736 @@
           }
         }
       ]
+    },
+    "/books": {
+      "get": {
+        "parameters": [
+          {
+            "in": "query",
+            "name": "shelf",
+            "schema": {
+              "type": "string",
+              "default": "active",
+              "enum": [
+                "active",
+                "archived",
+                "all"
+              ]
+            },
+            "required": false
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "type": "integer",
+              "default": 1,
+              "minimum": 1,
+              "maximum": 1000000
+            },
+            "required": false
+          },
+          {
+            "in": "query",
+            "name": "pageSize",
+            "schema": {
+              "type": "integer",
+              "default": 25,
+              "minimum": 1,
+              "maximum": 500
+            },
+            "required": false
+          },
+          {
+            "in": "query",
+            "name": "sort",
+            "description": "field:direction, repeated for secondary sorts.  Ties are broken by id.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "title:asc",
+                  "title:desc",
+                  "languageName:asc",
+                  "languageName:desc",
+                  "tags:asc",
+                  "tags:desc",
+                  "wordCount:asc",
+                  "wordCount:desc",
+                  "pageCount:asc",
+                  "pageCount:desc",
+                  "unknownPercent:asc",
+                  "unknownPercent:desc",
+                  "lastRead:asc",
+                  "lastRead:desc"
+                ]
+              }
+            },
+            "required": false,
+            "explode": true,
+            "style": "form"
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "description": "Text in the title, language name or a tag.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "in": "query",
+            "name": "title",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "in": "query",
+            "name": "titleMode",
+            "description": "How the filter value is matched.",
+            "schema": {
+              "type": "string",
+              "default": "contains",
+              "enum": [
+                "contains",
+                "startsWith",
+                "endsWith",
+                "equals"
+              ]
+            },
+            "required": false
+          },
+          {
+            "in": "query",
+            "name": "tags",
+            "description": "Books with a matching tag.",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "in": "query",
+            "name": "tagsMode",
+            "description": "How the filter value is matched.",
+            "schema": {
+              "type": "string",
+              "default": "contains",
+              "enum": [
+                "contains",
+                "startsWith",
+                "endsWith",
+                "equals"
+              ]
+            },
+            "required": false
+          },
+          {
+            "in": "query",
+            "name": "languageId",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9223372036854775807
+            },
+            "required": false
+          },
+          {
+            "in": "query",
+            "name": "wordCountMin",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9223372036854775807
+            },
+            "required": false
+          },
+          {
+            "in": "query",
+            "name": "wordCountMax",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9223372036854775807
+            },
+            "required": false
+          },
+          {
+            "in": "query",
+            "name": "unknownPercentMin",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "required": false
+          },
+          {
+            "in": "query",
+            "name": "unknownPercentMax",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "required": false
+          },
+          {
+            "in": "query",
+            "name": "lastReadFrom",
+            "description": "Inclusive.",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "required": false
+          },
+          {
+            "in": "query",
+            "name": "lastReadTo",
+            "description": "Inclusive.",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "required": false
+          },
+          {
+            "in": "query",
+            "name": "ids",
+            "description": "Only these books.  Combined with the other filters: use shelf=all to get them wherever they are.",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9223372036854775807
+              }
+            },
+            "required": false,
+            "explode": true,
+            "style": "form"
+          }
+        ],
+        "responses": {
+          "400": {
+            "$ref": "#/components/responses/BAD_REQUEST"
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BookPage"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/DEFAULT_ERROR"
+          }
+        },
+        "summary": "Books on a shelf, filtered, sorted and paged.",
+        "tags": [
+          "Books"
+        ]
+      },
+      "post": {
+        "responses": {
+          "422": {
+            "$ref": "#/components/responses/UNPROCESSABLE_ENTITY"
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Book"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/DEFAULT_ERROR"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/BookCreate"
+              }
+            }
+          }
+        },
+        "summary": "Add a book; its text is split into pages.",
+        "tags": [
+          "Books"
+        ]
+      }
+    },
+    "/books/{bookId}": {
+      "get": {
+        "responses": {
+          "404": {
+            "$ref": "#/components/responses/NOT_FOUND"
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Book"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/DEFAULT_ERROR"
+          }
+        },
+        "summary": "A book.",
+        "tags": [
+          "Books"
+        ]
+      },
+      "parameters": [
+        {
+          "in": "path",
+          "name": "bookId",
+          "required": true,
+          "schema": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 9223372036854775807
+          }
+        }
+      ],
+      "patch": {
+        "responses": {
+          "422": {
+            "$ref": "#/components/responses/UNPROCESSABLE_ENTITY"
+          },
+          "404": {
+            "$ref": "#/components/responses/NOT_FOUND"
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Book"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/DEFAULT_ERROR"
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BookUpdate"
+              }
+            }
+          }
+        },
+        "summary": "Change a book's details, shelf or audio position.",
+        "tags": [
+          "Books"
+        ]
+      },
+      "delete": {
+        "responses": {
+          "404": {
+            "$ref": "#/components/responses/NOT_FOUND"
+          },
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "$ref": "#/components/responses/DEFAULT_ERROR"
+          }
+        },
+        "summary": "Delete a book.",
+        "tags": [
+          "Books"
+        ]
+      }
+    },
+    "/books/{bookId}/stats": {
+      "get": {
+        "responses": {
+          "404": {
+            "$ref": "#/components/responses/NOT_FOUND"
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/StatusCount"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/DEFAULT_ERROR"
+          }
+        },
+        "summary": "Term status distribution, calculated from a sample of pages.",
+        "tags": [
+          "Books"
+        ]
+      },
+      "parameters": [
+        {
+          "in": "path",
+          "name": "bookId",
+          "required": true,
+          "schema": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 9223372036854775807
+          }
+        }
+      ]
+    },
+    "/books/{bookId}/audio": {
+      "get": {
+        "responses": {
+          "404": {
+            "$ref": "#/components/responses/NOT_FOUND"
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "audio/*": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/DEFAULT_ERROR"
+          }
+        },
+        "summary": "The book's audio file (supports range requests).",
+        "tags": [
+          "Books"
+        ]
+      },
+      "parameters": [
+        {
+          "in": "path",
+          "name": "bookId",
+          "required": true,
+          "schema": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 9223372036854775807
+          }
+        }
+      ],
+      "put": {
+        "responses": {
+          "422": {
+            "$ref": "#/components/responses/UNPROCESSABLE_ENTITY"
+          },
+          "404": {
+            "$ref": "#/components/responses/NOT_FOUND"
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Book"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/DEFAULT_ERROR"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/AudioFile"
+              }
+            }
+          }
+        },
+        "summary": "Replace the book's audio; resets the position and bookmarks.",
+        "tags": [
+          "Books"
+        ]
+      },
+      "delete": {
+        "responses": {
+          "404": {
+            "$ref": "#/components/responses/NOT_FOUND"
+          },
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "$ref": "#/components/responses/DEFAULT_ERROR"
+          }
+        },
+        "summary": "Remove the audio from the book (the file is kept).",
+        "tags": [
+          "Books"
+        ]
+      }
+    },
+    "/books/{bookId}/pages/{pageNum}": {
+      "get": {
+        "responses": {
+          "404": {
+            "$ref": "#/components/responses/NOT_FOUND"
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/DEFAULT_ERROR"
+          }
+        },
+        "summary": "A page, without changing anything (see open).",
+        "tags": [
+          "Books"
+        ]
+      },
+      "parameters": [
+        {
+          "in": "path",
+          "name": "bookId",
+          "required": true,
+          "schema": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 9223372036854775807
+          }
+        },
+        {
+          "in": "path",
+          "name": "pageNum",
+          "required": true,
+          "schema": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 9223372036854775807
+          }
+        }
+      ]
+    },
+    "/books/{bookId}/pages/{pageNum}/open": {
+      "post": {
+        "responses": {
+          "404": {
+            "$ref": "#/components/responses/NOT_FOUND"
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/DEFAULT_ERROR"
+          }
+        },
+        "summary": "Start reading a page.",
+        "description": "Makes it the book's current page, records when it was opened, and\nsaves its new words as unknown (status 0) terms.",
+        "tags": [
+          "Books"
+        ]
+      },
+      "parameters": [
+        {
+          "in": "path",
+          "name": "bookId",
+          "required": true,
+          "schema": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 9223372036854775807
+          }
+        },
+        {
+          "in": "path",
+          "name": "pageNum",
+          "required": true,
+          "schema": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 9223372036854775807
+          }
+        }
+      ]
+    },
+    "/books/{bookId}/pages/{pageNum}/read": {
+      "post": {
+        "responses": {
+          "422": {
+            "$ref": "#/components/responses/UNPROCESSABLE_ENTITY"
+          },
+          "404": {
+            "$ref": "#/components/responses/NOT_FOUND"
+          },
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "$ref": "#/components/responses/DEFAULT_ERROR"
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MarkPageRead"
+              }
+            }
+          }
+        },
+        "summary": "Mark a page as read.",
+        "tags": [
+          "Books"
+        ]
+      },
+      "parameters": [
+        {
+          "in": "path",
+          "name": "bookId",
+          "required": true,
+          "schema": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 9223372036854775807
+          }
+        },
+        {
+          "in": "path",
+          "name": "pageNum",
+          "required": true,
+          "schema": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 9223372036854775807
+          }
+        }
+      ]
+    },
+    "/books/import/url": {
+      "post": {
+        "responses": {
+          "422": {
+            "$ref": "#/components/responses/UNPROCESSABLE_ENTITY"
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportedBook"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/DEFAULT_ERROR"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportUrl"
+              }
+            }
+          }
+        },
+        "summary": "Title and text of a web page, for a new book.",
+        "tags": [
+          "Books"
+        ]
+      }
+    },
+    "/books/import/file": {
+      "post": {
+        "responses": {
+          "422": {
+            "$ref": "#/components/responses/UNPROCESSABLE_ENTITY"
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportedText"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/DEFAULT_ERROR"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportFile"
+              }
+            }
+          }
+        },
+        "summary": "Text of a file, for a new book.",
+        "tags": [
+          "Books"
+        ]
+      }
     }
   },
   "tags": [
@@ -477,6 +1207,10 @@
     },
     {
       "name": "Languages",
+      "description": ""
+    },
+    {
+      "name": "Books",
       "description": ""
     }
   ],
@@ -1106,6 +1840,543 @@
           "type"
         ],
         "additionalProperties": false
+      },
+      "BookListItem": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          },
+          "languageId": {
+            "type": "integer"
+          },
+          "languageName": {
+            "type": "string"
+          },
+          "textDirection": {
+            "type": "string",
+            "enum": [
+              "ltr",
+              "rtl"
+            ]
+          },
+          "sourceUri": {
+            "type": "string",
+            "nullable": true
+          },
+          "audioFilename": {
+            "type": "string",
+            "nullable": true
+          },
+          "wordCount": {
+            "type": "integer"
+          },
+          "pageCount": {
+            "type": "integer"
+          },
+          "currentPage": {
+            "type": "integer"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "archived": {
+            "type": "boolean"
+          },
+          "completed": {
+            "type": "boolean",
+            "description": "The last page was read."
+          },
+          "unknownPercent": {
+            "type": "integer",
+            "description": "Null until the book's stats are calculated.",
+            "nullable": true
+          },
+          "lastRead": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        },
+        "required": [
+          "archived",
+          "audioFilename",
+          "completed",
+          "currentPage",
+          "id",
+          "languageId",
+          "languageName",
+          "lastRead",
+          "pageCount",
+          "sourceUri",
+          "tags",
+          "textDirection",
+          "title",
+          "unknownPercent",
+          "wordCount"
+        ],
+        "additionalProperties": false
+      },
+      "BookPage": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BookListItem"
+            }
+          },
+          "totalCount": {
+            "type": "integer",
+            "description": "Number of items before any filter."
+          },
+          "filteredCount": {
+            "type": "integer",
+            "description": "Number of items matching the filters, across all pages."
+          },
+          "activeCount": {
+            "type": "integer"
+          },
+          "archivedCount": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "activeCount",
+          "archivedCount",
+          "data",
+          "filteredCount",
+          "totalCount"
+        ],
+        "additionalProperties": false
+      },
+      "BookCreate": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1
+          },
+          "languageId": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9223372036854775807
+          },
+          "sourceUri": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "wordsPerPage": {
+            "type": "integer",
+            "default": 250,
+            "minimum": 1,
+            "maximum": 1500
+          },
+          "splitBy": {
+            "type": "string",
+            "default": "paragraphs",
+            "enum": [
+              "paragraphs",
+              "sentences"
+            ]
+          },
+          "audioFile": {
+            "description": "One of: mp3, m4a, wav, ogg, opus, aac, flac, webm.",
+            "type": "string",
+            "format": "binary"
+          }
+        },
+        "required": [
+          "languageId",
+          "text",
+          "title"
+        ],
+        "additionalProperties": false
+      },
+      "BookAudio": {
+        "type": "object",
+        "properties": {
+          "filename": {
+            "type": "string"
+          },
+          "position": {
+            "type": "number",
+            "description": "Seconds."
+          },
+          "bookmarks": {
+            "type": "array",
+            "description": "Seconds.",
+            "items": {
+              "type": "number"
+            }
+          }
+        },
+        "required": [
+          "bookmarks",
+          "filename",
+          "position"
+        ],
+        "additionalProperties": false
+      },
+      "Book": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          },
+          "languageId": {
+            "type": "integer"
+          },
+          "languageName": {
+            "type": "string"
+          },
+          "textDirection": {
+            "type": "string",
+            "enum": [
+              "ltr",
+              "rtl"
+            ]
+          },
+          "sourceUri": {
+            "type": "string",
+            "nullable": true
+          },
+          "pageCount": {
+            "type": "integer"
+          },
+          "currentPage": {
+            "type": "integer"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "archived": {
+            "type": "boolean"
+          },
+          "audio": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/BookAudio"
+              }
+            ],
+            "nullable": true
+          }
+        },
+        "required": [
+          "archived",
+          "audio",
+          "currentPage",
+          "id",
+          "languageId",
+          "languageName",
+          "pageCount",
+          "sourceUri",
+          "tags",
+          "textDirection",
+          "title"
+        ],
+        "additionalProperties": false
+      },
+      "BookUpdate": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "sourceUri": {
+            "type": "string",
+            "maxLength": 1000,
+            "nullable": true
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "archived": {
+            "type": "boolean"
+          },
+          "audioPosition": {
+            "type": "number",
+            "minimum": 0.0,
+            "description": "Seconds."
+          },
+          "audioBookmarks": {
+            "type": "array",
+            "description": "Seconds.",
+            "items": {
+              "type": "number",
+              "minimum": 0.0
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "StatusCount": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "integer",
+            "enum": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              98,
+              99
+            ],
+            "description": "Ignored terms (98) are counted as well known."
+          },
+          "wordCount": {
+            "type": "integer"
+          },
+          "percentage": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "percentage",
+          "status",
+          "wordCount"
+        ],
+        "additionalProperties": false
+      },
+      "AudioFile": {
+        "type": "object",
+        "properties": {
+          "audioFile": {
+            "description": "One of: mp3, m4a, wav, ogg, opus, aac, flac, webm.",
+            "type": "string",
+            "format": "binary"
+          }
+        },
+        "required": [
+          "audioFile"
+        ],
+        "additionalProperties": false
+      },
+      "Word": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "description": "Null if not saved yet.",
+            "nullable": true
+          },
+          "status": {
+            "type": "integer",
+            "enum": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              98,
+              99
+            ]
+          },
+          "languageId": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "languageId",
+          "status"
+        ],
+        "additionalProperties": false
+      },
+      "TextItem": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Unique in the page."
+          },
+          "displayText": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "paragraphId": {
+            "type": "integer"
+          },
+          "sentenceId": {
+            "type": "integer"
+          },
+          "order": {
+            "type": "integer"
+          },
+          "isOverlapped": {
+            "type": "boolean"
+          },
+          "isSentenceStart": {
+            "type": "boolean"
+          },
+          "isSentenceEnd": {
+            "type": "boolean"
+          },
+          "word": {
+            "description": "Null if not a word.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Word"
+              }
+            ],
+            "nullable": true
+          }
+        },
+        "required": [
+          "displayText",
+          "id",
+          "isOverlapped",
+          "isSentenceEnd",
+          "isSentenceStart",
+          "order",
+          "paragraphId",
+          "sentenceId",
+          "text",
+          "word"
+        ],
+        "additionalProperties": false
+      },
+      "Page": {
+        "type": "object",
+        "properties": {
+          "pageNum": {
+            "type": "integer"
+          },
+          "text": {
+            "type": "string"
+          },
+          "paragraphs": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/TextItem"
+                }
+              }
+            }
+          }
+        },
+        "required": [
+          "pageNum",
+          "paragraphs",
+          "text"
+        ],
+        "additionalProperties": false
+      },
+      "MarkPageRead": {
+        "type": "object",
+        "properties": {
+          "markRestAsKnown": {
+            "type": "boolean",
+            "default": false,
+            "description": "Set the page's unknown terms to well known."
+          }
+        },
+        "additionalProperties": false
+      },
+      "ImportUrl": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "pattern": "^https?://"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "additionalProperties": false
+      },
+      "ImportedBook": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "sourceUri": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "sourceUri",
+          "text",
+          "title"
+        ],
+        "additionalProperties": false
+      },
+      "ImportFile": {
+        "type": "object",
+        "properties": {
+          "file": {
+            "description": ".txt, .epub, .pdf, .srt or .vtt.",
+            "type": "string",
+            "format": "binary"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "additionalProperties": false
+      },
+      "ImportedText": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "notice": {
+            "type": "string",
+            "description": "Something to show the user, e.g. for pdfs.",
+            "nullable": true
+          }
+        },
+        "required": [
+          "notice",
+          "text"
+        ],
+        "additionalProperties": false
       }
     },
     "responses": {
@@ -1141,6 +2412,16 @@
       },
       "UNPROCESSABLE_ENTITY": {
         "description": "Unprocessable Entity",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "BAD_REQUEST": {
+        "description": "Bad Request",
         "content": {
           "application/problem+json": {
             "schema": {

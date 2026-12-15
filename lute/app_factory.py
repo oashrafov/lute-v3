@@ -62,7 +62,6 @@ from lute.stats.routes import bp as stats_bp
 from lute.cli.commands import bp as cli_bp
 from lute.api import init_api
 from lute.api.errors import is_api_request, handle_api_error
-from lute.api.book import bp as api_book_bp
 from lute.api.term import bp as api_term_bp
 
 
@@ -354,7 +353,6 @@ def _create_app(app_config, extra_config):
     app.register_blueprint(themes_bp)
     app.register_blueprint(stats_bp)
     app.register_blueprint(cli_bp)
-    app.register_blueprint(api_book_bp)
     app.register_blueprint(api_term_bp)
     if app_config.is_test_db:
         app.register_blueprint(dev_api_bp)

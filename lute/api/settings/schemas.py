@@ -2,7 +2,7 @@
 
 from marshmallow import fields, validate
 
-from lute.api.schemas.common import OutSchema, status_field
+from lute.api.schemas.common import LocalDateTime, OutSchema, status_field
 
 
 class LanguageChoiceOut(OutSchema):
@@ -115,7 +115,7 @@ class BackupOut(OutSchema):
 
     name = fields.String()
     size = fields.String(metadata={"description": 'Human readable, e.g. "4 kB".'})
-    last_modified = fields.DateTime()
+    last_modified = LocalDateTime()
     is_manual = fields.Boolean()
 
 

@@ -135,6 +135,8 @@ def test_create_existing_language_is_409(client, spanish):
         ({"name": ""}, "name"),
         ({}, "name"),
         ({"name": "Spanish", "loadStories": "maybe"}, "loadStories"),
+        ({"name": "Spanish", "loadStories": 1}, "loadStories"),
+        ({"name": 3}, "name"),
         ({"name": "Spanish", "extra": 1}, "extra"),
     ],
 )
