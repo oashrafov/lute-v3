@@ -1642,11 +1642,16 @@
             "$ref": "#/components/responses/NOT_FOUND"
           },
           "200": {
-            "description": "OK",
+            "description": "Null if the term has nothing to show.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TermPopup"
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/TermPopup"
+                    }
+                  ],
+                  "nullable": true
                 }
               }
             }
@@ -1655,7 +1660,7 @@
             "$ref": "#/components/responses/DEFAULT_ERROR"
           }
         },
-        "summary": "What to show when hovering the term (all empty if nothing).",
+        "summary": "What to show when hovering the term, or null if there's nothing to show.",
         "tags": [
           "Terms"
         ]

@@ -325,17 +325,11 @@ def test_popup(client, spanish):
 
 @pytest.mark.usefixtures("empty_db")
 def test_popup_with_nothing_to_show(client, spanish):
-    "Still the term, with empty fields."
+    "Null."
     term_id = _term_id(client, spanish, "gato")
-    assert client.get(f"/api/terms/{term_id}/popup").json == {
-        "text": "gato",
-        "translation": "",
-        "pronunciation": "",
-        "tags": [],
-        "parents": [],
-        "components": [],
-        "images": [],
-    }
+    response = client.get(f"/api/terms/{term_id}/popup")
+    assert response.status_code == 200
+    assert response.json is None
 
 
 def test_popup_of_missing_term_is_404(client):

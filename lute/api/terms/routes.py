@@ -10,7 +10,7 @@ from flask_smorest import abort
 
 from lute.db import db
 from lute.models.term import Term as DBTerm
-from lute.read.service import Service as ReadService, TermPopup
+from lute.read.service import Service as ReadService
 from lute.term.model import Repository, ReferencesRepository
 from lute.api.blueprint import api_blueprint
 from lute.api.languages.routes import get_language_or_404
@@ -216,23 +216,33 @@ def bulk_update(args):
 
 
 @bp.route("/<id:termId>/popup", methods=["GET"])
-@bp.response(200, TermPopupOut)
+@bp.response(
+    200,
+    {"allOf": [TermPopupOut], "nullable": True},
+    description="Null if the term has nothing to show.",
+)
 @bp.alt_response(404, response="NOT_FOUND")
 def get_popup(term_id):
-    "What to show when hovering the term (all empty if nothing)."
+    "What to show when hovering the term, or null if there's nothing to show."
     dbterm = db.session.get(DBTerm, term_id)
     if dbterm is None:
         abort(404, message=f"No term with id {term_id}.")
-    popup = ReadService(db.session).get_popup_data(term_id) or TermPopup(dbterm)
-    return {
-        "text": popup.term_and_parents_text(),
-        "translation": popup.translation,
-        "pronunciation": popup.romanization,
-        "tags": popup.tags,
-        "parents": [_popup_term(p) for p in popup.parents],
-        "components": [_popup_term(c) for c in popup.components],
-        "images": _popup_images(dbterm),
-    }
+    popup = ReadService(db.session).get_popup_data(term_id)
+    if popup is None:
+        return jsonify(None)
+    return jsonify(
+        TermPopupOut().dump(
+            {
+                "text": popup.term_and_parents_text(),
+                "translation": popup.translation,
+                "pronunciation": popup.romanization,
+                "tags": popup.tags,
+                "parents": [_popup_term(p) for p in popup.parents],
+                "components": [_popup_term(c) for c in popup.components],
+                "images": _popup_images(dbterm),
+            }
+        )
+    )
 
 
 ## Lookups
