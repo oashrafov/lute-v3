@@ -1,0 +1,230 @@
+"App state, settings and maintenance (demo data, backups)."
+
+import os
+from flask import current_app, send_file
+from flask_smorest import abort
+from sqlalchemy import select
+
+from lute import __version__
+from lute.db import db
+from lute.models.book import Book
+from lute.models.language import Language
+from lute.models.setting import UserSetting
+from lute.models.repositories import UserSettingRepository
+from lute.book.model import Repository as BookRepository
+from lute.db.demo import Service as DemoService
+from lute.backup.service import Service as BackupService, BackupException
+from lute.settings.current import current_settings
+from lute.settings.hotkey_data import categorized_hotkeys, hotkey_descriptions
+from lute.api.blueprint import api_blueprint
+from lute.api.settings.schemas import (
+    AppInfoOut,
+    AppStateOut,
+    BackupListOut,
+    BackupOut,
+    SettingsOut,
+    ShortcutOut,
+    ThemeOut,
+)
+
+bp = api_blueprint(
+    "Settings",
+    __name__,
+    url_prefix="",
+    description="App state, settings and maintenance (demo data, backups).",
+)
+
+
+@bp.route("/app/state", methods=["GET"])
+@bp.response(200, AppStateOut)
+def get_app_state():
+    "What the app needs on startup."
+    demo = DemoService(db.session)
+    languages = db.session.scalars(select(Language).order_by(Language.name)).all()
+    return {
+        "has_languages": len(languages) > 0,
+        "has_books": db.session.scalar(select(select(Book.id).exists())),
+        "is_demo_data": demo.contains_demo_data(),
+        "tutorial_book_id": demo.tutorial_book_id(),
+        "language_choices": languages,
+        "book_tags": BookRepository(db.session).get_book_tags(),
+    }
+
+
+@bp.route("/appinfo", methods=["GET"])
+@bp.response(200, AppInfoOut)
+def get_app_info():
+    "Version and data location."
+    ac = current_app.env_config
+    return {
+        "version": __version__,
+        "lute_db_directory": ac.datapath,
+        "lute_db": ac.dbfilename,
+        "is_docker": ac.is_docker,
+    }
+
+
+def _backup_settings():
+    return UserSettingRepository(db.session).get_backup_settings()
+
+
+@bp.route("/settings/form", methods=["GET"])
+@bp.response(200, SettingsOut)
+def get_settings():
+    "User settings."
+    s = current_settings
+    bs = _backup_settings()
+    return {
+        "open_dictionary_popup_in_new_tab": s["open_popup_in_new_tab"],
+        "stop_audio_on_term_selection": s["stop_audio_on_term_form_open"],
+        "stats_calculation_sample_size": int(s["stats_calc_sample_size"] or 5),
+        "term_popup_promote_parent_translation": s[
+            "term_popup_promote_parent_translation"
+        ],
+        "term_popup_show_components": s["term_popup_show_components"],
+        "mecab_path": s.get("mecab_path") or None,
+        "japanese_script": s.get("japanese_reading") or "hiragana",
+        "is_backup_enabled": bs.backup_enabled,
+        "backup_directory": bs.backup_dir or None,
+        "backup_last_date": bs.last_backup_display_date,
+        "backup_time_since_last": bs.time_since_last_backup,
+        "should_backup_warn": bs.backup_warn,
+        "backup_count": bs.backup_count,
+        "should_auto_backup": bs.backup_auto,
+    }
+
+
+def _status_highlight(status, light, dark, typ="bg"):
+    return {"status": status, "light": light, "dark": dark, "type": typ}
+
+
+def _color(c):
+    return {"light": c, "dark": c}
+
+
+@bp.route("/theme/form", methods=["GET"])
+@bp.response(200, ThemeOut)
+def get_theme():
+    """
+    Theme highlights.
+
+    These are the default colors: themes are not stored in the backend yet.
+    """
+    return {
+        "highlights": {
+            "status": [
+                _status_highlight(0, "#addfff", "#5cacf3"),
+                _status_highlight(1, "#f5b8a9", "#e68f79"),
+                _status_highlight(2, "#f5cca9", "#efa96d"),
+                _status_highlight(3, "#f5e1a9", "#f3cd64"),
+                _status_highlight(4, "#f5f3a9", "#fcac67"),
+                _status_highlight(5, "#ddffdd", "#7ae07a"),
+                _status_highlight(98, "#ee8577", "#ee8577", "none"),
+                _status_highlight(99, "#51cf66", "#51cf66", "none"),
+            ],
+            "general": {
+                "marked": _color("#228be6"),
+                "hovered": _color("#f56767"),
+                "selected": _color("#ffe066"),
+                "flash": _color("#ff6868"),
+            },
+        }
+    }
+
+
+@bp.route("/shortcuts", methods=["GET"])
+@bp.response(200, ShortcutOut(many=True))
+def get_shortcuts():
+    "Keyboard shortcuts, by category."
+    descriptions = hotkey_descriptions()
+    settings = {s.key: s.value for s in db.session.query(UserSetting).all()}
+    return [
+        {
+            "id": hotkey,
+            "key": settings.get(hotkey) or None,
+            "category": category,
+            "description": descriptions[hotkey],
+        }
+        for category, hotkeys in categorized_hotkeys().items()
+        for hotkey in hotkeys
+    ]
+
+
+def _list_backups(backup_dir):
+    "Backups, newest first."
+    if not backup_dir:
+        return []
+    try:
+        backups = BackupService(db.session).list_backups(backup_dir)
+    except FileNotFoundError:
+        return []
+    backups.sort(reverse=True)
+    return backups
+
+
+@bp.route("/backups", methods=["GET"])
+@bp.response(200, BackupListOut)
+def get_backups():
+    "Backups in the backup directory, newest first."
+    backup_dir = _backup_settings().backup_dir or None
+    return {"backups": _list_backups(backup_dir), "directory": backup_dir}
+
+
+@bp.route("/backups", methods=["POST"])
+@bp.response(201, BackupOut)
+@bp.alt_response(409, response="CONFLICT")
+def create_backup():
+    "Back up the database now (a manual backup, kept until deleted)."
+    bs = _backup_settings()
+    if not bs.backup_dir:
+        abort(409, message="The backup directory is not set.")
+    service = BackupService(db.session)
+    try:
+        filename = service.create_backup(current_app.env_config, bs, is_manual=True)
+    except BackupException as e:
+        abort(409, message=str(e))
+    name = os.path.basename(filename)
+    return next(b for b in _list_backups(bs.backup_dir) if b.name == name)
+
+
+@bp.route("/backups/<name>/download", methods=["GET"])
+@bp.response(
+    200,
+    {"type": "string", "format": "binary"},
+    content_type="application/gzip",
+    description="The gzipped database.",
+)
+@bp.alt_response(404, response="NOT_FOUND")
+def download_backup(name):
+    "Download a backup."
+    matches = [
+        b for b in _list_backups(_backup_settings().backup_dir) if b.name == name
+    ]
+    if not matches:
+        abort(404, message=f"No backup named {name}.")
+    return send_file(
+        matches[0].filepath, as_attachment=True, mimetype="application/gzip"
+    )
+
+
+def _demo_or_409():
+    demo = DemoService(db.session)
+    if not demo.contains_demo_data():
+        abort(409, message="The database doesn't hold the demo data.")
+    return demo
+
+
+@bp.route("/demo", methods=["DELETE"])
+@bp.response(204)
+@bp.alt_response(409, response="CONFLICT")
+def delete_demo_data():
+    "Delete the demo data: all languages, books and terms."
+    _demo_or_409().delete_demo_data()
+
+
+@bp.route("/demo/dismiss", methods=["POST"])
+@bp.response(204)
+@bp.alt_response(409, response="CONFLICT")
+def dismiss_demo():
+    "Keep the demo data, and stop treating it as demo data."
+    _demo_or_409().remove_flag()

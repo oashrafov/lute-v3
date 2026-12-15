@@ -11,20 +11,7 @@ from werkzeug.exceptions import BadRequest
 from lute.api.blueprint import api_blueprint
 from lute.api.errors import LuteApi, validation_errors
 from lute.api.schemas.common import InSchema
-
-
-PROBLEM = "application/problem+json"
-
-
-def assert_problem(response, status):
-    "Response is a problem details document with the given status."
-    assert response.status_code == status, response.get_data(as_text=True)
-    assert response.mimetype == PROBLEM
-    body = response.json
-    assert body["status"] == status
-    assert body["type"] == "about:blank"
-    assert set(body.keys()) == {"type", "title", "status", "detail", "errors"}
-    return body
+from tests.api.utils import PROBLEM, assert_problem
 
 
 ## Errors
@@ -189,7 +176,8 @@ def _response_schema_refs(spec):
                 visit(v)
 
     for path in spec["paths"].values():
-        for operation in path.values():
+        operations = [v for k, v in path.items() if k != "parameters"]
+        for operation in operations:
             for status, response in operation.get("responses", {}).items():
                 if str(status).startswith("2"):
                     visit(response)

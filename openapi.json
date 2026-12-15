@@ -9,7 +9,256 @@
     "title": "Lute",
     "version": "1.0.0"
   },
-  "paths": {},
+  "paths": {
+    "/app/state": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppState"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/DEFAULT_ERROR"
+          }
+        },
+        "summary": "What the app needs on startup.",
+        "tags": [
+          "Settings"
+        ]
+      }
+    },
+    "/appinfo": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppInfo"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/DEFAULT_ERROR"
+          }
+        },
+        "summary": "Version and data location.",
+        "tags": [
+          "Settings"
+        ]
+      }
+    },
+    "/settings/form": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Settings"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/DEFAULT_ERROR"
+          }
+        },
+        "summary": "User settings.",
+        "tags": [
+          "Settings"
+        ]
+      }
+    },
+    "/theme/form": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Theme"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/DEFAULT_ERROR"
+          }
+        },
+        "summary": "Theme highlights.",
+        "description": "These are the default colors: themes are not stored in the backend yet.",
+        "tags": [
+          "Settings"
+        ]
+      }
+    },
+    "/shortcuts": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Shortcut"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/DEFAULT_ERROR"
+          }
+        },
+        "summary": "Keyboard shortcuts, by category.",
+        "tags": [
+          "Settings"
+        ]
+      }
+    },
+    "/backups": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupList"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/DEFAULT_ERROR"
+          }
+        },
+        "summary": "Backups in the backup directory, newest first.",
+        "tags": [
+          "Settings"
+        ]
+      },
+      "post": {
+        "responses": {
+          "409": {
+            "$ref": "#/components/responses/CONFLICT"
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Backup"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/DEFAULT_ERROR"
+          }
+        },
+        "summary": "Back up the database now (a manual backup, kept until deleted).",
+        "tags": [
+          "Settings"
+        ]
+      }
+    },
+    "/backups/{name}/download": {
+      "get": {
+        "responses": {
+          "404": {
+            "$ref": "#/components/responses/NOT_FOUND"
+          },
+          "200": {
+            "description": "The gzipped database.",
+            "content": {
+              "application/gzip": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/DEFAULT_ERROR"
+          }
+        },
+        "summary": "Download a backup.",
+        "tags": [
+          "Settings"
+        ]
+      },
+      "parameters": [
+        {
+          "in": "path",
+          "name": "name",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      ]
+    },
+    "/demo": {
+      "delete": {
+        "responses": {
+          "409": {
+            "$ref": "#/components/responses/CONFLICT"
+          },
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "$ref": "#/components/responses/DEFAULT_ERROR"
+          }
+        },
+        "summary": "Delete the demo data: all languages, books and terms.",
+        "tags": [
+          "Settings"
+        ]
+      }
+    },
+    "/demo/dismiss": {
+      "post": {
+        "responses": {
+          "409": {
+            "$ref": "#/components/responses/CONFLICT"
+          },
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "$ref": "#/components/responses/DEFAULT_ERROR"
+          }
+        },
+        "summary": "Keep the demo data, and stop treating it as demo data.",
+        "tags": [
+          "Settings"
+        ]
+      }
+    }
+  },
+  "tags": [
+    {
+      "name": "Settings",
+      "description": "App state, settings and maintenance (demo data, backups)."
+    }
+  ],
   "openapi": "3.0.3",
   "components": {
     "schemas": {
@@ -71,6 +320,377 @@
           "type"
         ],
         "additionalProperties": false
+      },
+      "LanguageChoice": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "AppState": {
+        "type": "object",
+        "properties": {
+          "hasLanguages": {
+            "type": "boolean"
+          },
+          "hasBooks": {
+            "type": "boolean"
+          },
+          "isDemoData": {
+            "type": "boolean",
+            "description": "True while the database holds the demo data."
+          },
+          "tutorialBookId": {
+            "type": "integer",
+            "description": "The demo tutorial book, if it exists.",
+            "nullable": true
+          },
+          "languageChoices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LanguageChoice"
+            }
+          },
+          "bookTags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "bookTags",
+          "hasBooks",
+          "hasLanguages",
+          "isDemoData",
+          "languageChoices",
+          "tutorialBookId"
+        ],
+        "additionalProperties": false
+      },
+      "AppInfo": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "string"
+          },
+          "luteDbDirectory": {
+            "type": "string"
+          },
+          "luteDb": {
+            "type": "string",
+            "description": "Path of the database file."
+          },
+          "isDocker": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "isDocker",
+          "luteDb",
+          "luteDbDirectory",
+          "version"
+        ],
+        "additionalProperties": false
+      },
+      "Settings": {
+        "type": "object",
+        "properties": {
+          "openDictionaryPopupInNewTab": {
+            "type": "boolean"
+          },
+          "stopAudioOnTermSelection": {
+            "type": "boolean"
+          },
+          "statsCalculationSampleSize": {
+            "type": "integer"
+          },
+          "termPopupPromoteParentTranslation": {
+            "type": "boolean"
+          },
+          "termPopupShowComponents": {
+            "type": "boolean"
+          },
+          "mecabPath": {
+            "type": "string",
+            "nullable": true
+          },
+          "japaneseScript": {
+            "type": "string",
+            "enum": [
+              "hiragana",
+              "katakana",
+              "alphabet"
+            ]
+          },
+          "isBackupEnabled": {
+            "type": "boolean"
+          },
+          "backupDirectory": {
+            "type": "string",
+            "nullable": true
+          },
+          "backupLastDate": {
+            "type": "string",
+            "description": "Last backup time, YYYY-MM-DD HH:MM:SS.",
+            "nullable": true
+          },
+          "backupTimeSinceLast": {
+            "type": "string",
+            "description": "e.g. \"3 days ago\".",
+            "nullable": true
+          },
+          "shouldBackupWarn": {
+            "type": "boolean"
+          },
+          "backupCount": {
+            "type": "integer"
+          },
+          "shouldAutoBackup": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "backupCount",
+          "backupDirectory",
+          "backupLastDate",
+          "backupTimeSinceLast",
+          "isBackupEnabled",
+          "japaneseScript",
+          "mecabPath",
+          "openDictionaryPopupInNewTab",
+          "shouldAutoBackup",
+          "shouldBackupWarn",
+          "statsCalculationSampleSize",
+          "stopAudioOnTermSelection",
+          "termPopupPromoteParentTranslation",
+          "termPopupShowComponents"
+        ],
+        "additionalProperties": false
+      },
+      "StatusHighlight": {
+        "type": "object",
+        "properties": {
+          "light": {
+            "type": "string"
+          },
+          "dark": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer",
+            "enum": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              98,
+              99
+            ]
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "bg",
+              "none"
+            ]
+          }
+        },
+        "required": [
+          "dark",
+          "light",
+          "status",
+          "type"
+        ],
+        "additionalProperties": false
+      },
+      "HighlightColor": {
+        "type": "object",
+        "properties": {
+          "light": {
+            "type": "string"
+          },
+          "dark": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "dark",
+          "light"
+        ],
+        "additionalProperties": false
+      },
+      "GeneralHighlights": {
+        "type": "object",
+        "properties": {
+          "marked": {
+            "$ref": "#/components/schemas/HighlightColor"
+          },
+          "hovered": {
+            "$ref": "#/components/schemas/HighlightColor"
+          },
+          "selected": {
+            "$ref": "#/components/schemas/HighlightColor"
+          },
+          "flash": {
+            "$ref": "#/components/schemas/HighlightColor"
+          }
+        },
+        "required": [
+          "flash",
+          "hovered",
+          "marked",
+          "selected"
+        ],
+        "additionalProperties": false
+      },
+      "Highlights": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StatusHighlight"
+            }
+          },
+          "general": {
+            "$ref": "#/components/schemas/GeneralHighlights"
+          }
+        },
+        "required": [
+          "general",
+          "status"
+        ],
+        "additionalProperties": false
+      },
+      "Theme": {
+        "type": "object",
+        "properties": {
+          "highlights": {
+            "$ref": "#/components/schemas/Highlights"
+          }
+        },
+        "required": [
+          "highlights"
+        ],
+        "additionalProperties": false
+      },
+      "Shortcut": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "e.g. \"hotkey_NextWord\"."
+          },
+          "key": {
+            "type": "string",
+            "description": "Key combination, if set.",
+            "nullable": true
+          },
+          "category": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "category",
+          "description",
+          "id",
+          "key"
+        ],
+        "additionalProperties": false
+      },
+      "Backup": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "size": {
+            "type": "string",
+            "description": "Human readable, e.g. \"4 kB\"."
+          },
+          "lastModified": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "isManual": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "isManual",
+          "lastModified",
+          "name",
+          "size"
+        ],
+        "additionalProperties": false
+      },
+      "BackupList": {
+        "type": "object",
+        "properties": {
+          "backups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Backup"
+            }
+          },
+          "directory": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "backups",
+          "directory"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "responses": {
+      "DEFAULT_ERROR": {
+        "description": "Error",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "CONFLICT": {
+        "description": "Conflict",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "NOT_FOUND": {
+        "description": "Not Found",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
       }
     }
   }

@@ -19,6 +19,7 @@ from lute.api.errors import (
     is_api_request,
     problem_response,
 )
+from lute.api.settings.routes import bp as settings_bp
 
 # Version of the api contract.  Bump the major version on breaking changes.
 API_VERSION = "1.0.0"
@@ -50,7 +51,7 @@ def _schema_name(schema):
 
 def _blueprints():
     "The api resources, in documentation order."
-    return []
+    return [settings_bp]
 
 
 def _configure(app):
