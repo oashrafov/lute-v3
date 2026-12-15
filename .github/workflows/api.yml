@@ -1,0 +1,68 @@
+name: api
+
+# The /api contract: the committed OpenAPI document (openapi.json) must
+# match the code, the api tests must pass, and the running api must
+# conform to the document.
+
+on:
+  push:
+    branches: [ "api", "develop", "master" ]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+
+  api-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+
+    - name: Install Dependencies
+      run: |
+        sudo apt-get update -y
+        sudo apt-get install -y mecab mecab-ipadic-utf8
+
+    - uses: actions/checkout@v4
+      with:
+        submodules: true
+
+    - uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+        cache: 'pip'
+
+    - name: Install packages using flit
+      run: |
+        pip install flit
+        flit install --only-deps --deps develop
+
+    - name: OpenAPI document is up to date
+      run: |
+        flask --app lute.api.spec openapi write openapi.json
+        git diff --exit-code openapi.json || (echo "openapi.json is stale: run 'inv openapi' and commit it." && exit 1)
+
+    - name: Setup config
+      run: |
+        mkdir ${{ github.workspace }}/data
+        echo "ENV: dev" > ${{ github.workspace }}/lute/config/config.yml
+        echo "DATAPATH: ${{ github.workspace }}/data" >> ${{ github.workspace }}/lute/config/config.yml
+        echo "DBNAME: test_lute.db" >> ${{ github.workspace }}/lute/config/config.yml
+
+    - name: Api tests
+      run: |
+        export MECAB_PATH=/lib/x86_64-linux-gnu/libmecab.so.2
+        pytest tests/api
+
+    - name: Api conforms to openapi.json (schemathesis)
+      run: |
+        export MECAB_PATH=/lib/x86_64-linux-gnu/libmecab.so.2
+        python -m lute.main --local --port 5001 &
+        for i in $(seq 1 30); do curl -sf http://localhost:5001/info && break; sleep 1; done
+        pipx run --spec 'schemathesis>=4,<5' schemathesis run \
+          http://localhost:5001/api/openapi.json \
+          --checks all \
+          --max-examples 20 \
+          --seed 1

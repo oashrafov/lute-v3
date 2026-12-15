@@ -1,0 +1,77 @@
+{
+  "servers": [
+    {
+      "url": "/api"
+    }
+  ],
+  "info": {
+    "description": "Lute (Learning Using Texts) api. Errors are application/problem+json (RFC 9457).",
+    "title": "Lute",
+    "version": "1.0.0"
+  },
+  "paths": {},
+  "openapi": "3.0.3",
+  "components": {
+    "schemas": {
+      "ProblemError": {
+        "type": "object",
+        "properties": {
+          "field": {
+            "type": "string",
+            "description": "Dotted path of the field, or null for the whole request.",
+            "nullable": true
+          },
+          "location": {
+            "type": "string",
+            "description": "Where the field is: json, query, form, files, path."
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "field",
+          "location",
+          "message"
+        ],
+        "additionalProperties": false
+      },
+      "Problem": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "description": "Always \"about:blank\"."
+          },
+          "title": {
+            "type": "string",
+            "description": "HTTP status phrase."
+          },
+          "status": {
+            "type": "integer"
+          },
+          "detail": {
+            "type": "string",
+            "description": "Human-readable explanation.",
+            "nullable": true
+          },
+          "errors": {
+            "type": "array",
+            "description": "Invalid request fields (validation errors).",
+            "items": {
+              "$ref": "#/components/schemas/ProblemError"
+            }
+          }
+        },
+        "required": [
+          "detail",
+          "errors",
+          "status",
+          "title",
+          "type"
+        ],
+        "additionalProperties": false
+      }
+    }
+  }
+}

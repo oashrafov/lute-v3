@@ -19,10 +19,8 @@ from flask import (
     send_from_directory,
     jsonify,
 )
-from werkzeug.exceptions import HTTPException
 from sqlalchemy.event import listens_for
 from sqlalchemy.pool import Pool
-from flask_cors import CORS
 
 from lute.config.app_config import AppConfig
 from lute.db import db
@@ -62,6 +60,8 @@ from lute.settings.routes import bp as settings_bp
 from lute.themes.routes import bp as themes_bp
 from lute.stats.routes import bp as stats_bp
 from lute.cli.commands import bp as cli_bp
+from lute.api import init_api
+from lute.api.errors import is_api_request, handle_api_error
 from lute.api.routes import bp as api_bp
 from lute.api.book import bp as api_book_bp
 from lute.api.language import bp as api_language_bp
@@ -112,25 +112,6 @@ def _setup_app_dirs(app_config):
     ]
     for rec in required_dirs:
         _setup_app_dir(rec[0], rec[1])
-
-
-def _is_api_request():
-    "True if the current request is for the JSON api."
-    return request.path == "/api" or request.path.startswith("/api/")
-
-
-def _api_error_response(code, title, detail=None):
-    """
-    JSON (RFC 9457 problem details) error for api requests.
-
-    Never includes a traceback.
-    """
-    response = jsonify(
-        {"type": "about:blank", "title": title, "status": code, "detail": detail}
-    )
-    response.status_code = code
-    response.mimetype = "application/problem+json"
-    return response
 
 
 def _add_base_routes(app, app_config):
@@ -277,21 +258,14 @@ def _add_base_routes(app, app_config):
         ] = "no-store, no-cache, must-revalidate, max-age=0"
         return response
 
-    @app.errorhandler(HTTPException)
-    def _http_exception(e):
-        "JSON errors for the api, default error pages elsewhere."
-        if _is_api_request():
-            return _api_error_response(e.code, e.name, e.description)
-        return e
-
     @app.errorhandler(500)
     def _internal_server_error(e):  # pylint: disable=unused-argument
         """
         Custom error handler for 500 Internal Server Error
         """
-        if _is_api_request():
+        if is_api_request():
             # Flask has already logged the exception.
-            return _api_error_response(500, "Internal Server Error")
+            return handle_api_error(e)
         exception_info = traceback.format_exc()
         # Should add logging ...
         # app.logger.error(exception_info)
@@ -309,8 +283,8 @@ def _add_base_routes(app, app_config):
     @app.errorhandler(404)
     def _page_not_found(e):
         "Show custom error page on 404."
-        if _is_api_request():
-            return _api_error_response(404, "Not Found", e.description)
+        if is_api_request():
+            return handle_api_error(e)
         return (
             render_template(
                 "errors/404_error.html",
@@ -329,7 +303,6 @@ def _create_app(app_config, extra_config):
     """
 
     app = Flask(__name__, instance_path=app_config.datapath)
-    CORS(app)
 
     config = {
         "SECRET_KEY": "some_secret",
@@ -389,6 +362,7 @@ def _create_app(app_config, extra_config):
     app.register_blueprint(api_term_bp)
     if app_config.is_test_db:
         app.register_blueprint(dev_api_bp)
+    init_api(app, cors_origins=app_config.cors_origins)
 
     return app
 

@@ -299,6 +299,12 @@ def coverage(c, html=False):
 
 
 @task
+def openapi(c):
+    "Write the api's OpenAPI document to openapi.json (commit it)."
+    c.run("flask --app lute.api.spec openapi write openapi.json")
+
+
+@task
 def black(c):
     "black-format things."
     c.run("python -m black .")

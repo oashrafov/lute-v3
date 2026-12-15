@@ -1,0 +1,134 @@
+"""
+The Lute JSON api, mounted at /api.
+
+The api is described by an OpenAPI document generated from the
+flask-smorest blueprints and their marshmallow schemas.  It is served
+at /api/openapi.json and committed as openapi.json at the repo root
+(see lute.api.spec).  Clients generate their types from it.
+"""
+
+from apispec.ext.marshmallow import MarshmallowPlugin
+from apispec.ext.marshmallow.common import resolve_schema_cls
+from flask import request
+from flask_cors import CORS
+from flask_smorest.spec.plugins import FlaskPlugin
+
+from lute.api.errors import (
+    API_PREFIX,
+    LuteApi,
+    is_api_request,
+    problem_response,
+)
+
+# Version of the api contract.  Bump the major version on breaking changes.
+API_VERSION = "1.0.0"
+
+_SAFE_METHODS = ("GET", "HEAD", "OPTIONS")
+
+
+class _ApiFlaskPlugin(FlaskPlugin):
+    "Document paths relative to the spec's /api server url."
+
+    def path_helper(self, rule, operations, parameters, **kwargs):
+        path = super().path_helper(rule, operations, parameters, **kwargs)
+        if path.startswith(API_PREFIX + "/"):
+            path = path[len(API_PREFIX) :]
+        return path
+
+
+def _schema_name(schema):
+    """
+    Component name for a schema: the class name without its
+    Out/In/Schema suffix, e.g. BookUpdateIn -> BookUpdate.
+    """
+    name = resolve_schema_cls(schema).__name__
+    for suffix in ("Schema", "Out", "In"):
+        if name.endswith(suffix) and len(name) > len(suffix):
+            return name[: -len(suffix)]
+    return name
+
+
+def _blueprints():
+    "The api resources, in documentation order."
+    return []
+
+
+def _configure(app):
+    "flask-smorest configuration."
+    app.config.update(
+        {
+            "API_TITLE": "Lute",
+            "API_VERSION": API_VERSION,
+            "OPENAPI_VERSION": "3.0.3",
+            "OPENAPI_URL_PREFIX": API_PREFIX,
+            "OPENAPI_JSON_PATH": "openapi.json",
+            "API_SPEC_OPTIONS": {
+                "servers": [{"url": API_PREFIX}],
+                "info": {
+                    "description": (
+                        "Lute (Learning Using Texts) api. "
+                        "Errors are application/problem+json (RFC 9457)."
+                    )
+                },
+            },
+        }
+    )
+    if app.config.get("ENV") == "dev":
+        app.config["OPENAPI_SWAGGER_UI_PATH"] = "docs"
+        app.config[
+            "OPENAPI_SWAGGER_UI_URL"
+        ] = "https://cdn.jsdelivr.net/npm/swagger-ui-dist/"
+
+
+def _init_cross_origin(app, allowed_origins):
+    """
+    Restrict cross-origin access to the api.
+
+    CORS is only enabled for the given origins (e.g. a frontend dev
+    server).
+
+    Browsers send some cross-site requests without asking first (form
+    posts, multipart uploads), so a CORS policy alone doesn't stop
+    another site from changing data.  Writes from other sites are
+    rejected using the Sec-Fetch-Site header, which browsers always
+    set; non-browser clients don't send it and are not affected.
+    """
+    if allowed_origins:
+        CORS(
+            app,
+            resources={f"{API_PREFIX}/*": {"origins": allowed_origins}},
+            always_send=False,
+        )
+
+    @app.before_request
+    def _reject_cross_site_writes():
+        if request.method in _SAFE_METHODS or not is_api_request():
+            return None
+        if request.headers.get("Sec-Fetch-Site") in (None, "same-origin", "none"):
+            return None
+        if request.headers.get("Origin") in allowed_origins:
+            return None
+        return problem_response(
+            403, "Cross-site requests can't change data through the api."
+        )
+
+
+def init_api(app, cors_origins=None):
+    """
+    Add the api to the app.
+
+    cors_origins: origins (e.g. "http://localhost:5173") allowed to
+    call the api from another origin.
+    """
+    _configure(app)
+    api = LuteApi(
+        app,
+        spec_kwargs={
+            "flask_plugin": _ApiFlaskPlugin(),
+            "marshmallow_plugin": MarshmallowPlugin(schema_name_resolver=_schema_name),
+        },
+    )
+    for blp in _blueprints():
+        api.register_blueprint(blp)
+    _init_cross_origin(app, list(cors_origins or []))
+    return api

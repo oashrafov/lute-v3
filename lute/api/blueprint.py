@@ -1,0 +1,57 @@
+"""
+Blueprints for api resources.
+"""
+
+import re
+import flask_smorest
+
+# Invalid query, path or header parameters are a bad request (400).
+# Invalid bodies are 422, flask-smorest's default.
+_PARAMETER_LOCATIONS = ("query", "querystring", "path", "view_args", "headers")
+
+
+def snake_case(s):
+    "camelCase to snake_case."
+    return re.sub(r"(?<!^)(?=[A-Z])", "_", s).lower()
+
+
+def _snake_case_view_args(_endpoint, values):
+    "Rename the path parameters passed to views to snake_case."
+    if values:
+        for key in list(values.keys()):
+            values[snake_case(key)] = values.pop(key)
+
+
+def _parameter_errors_are_400(arguments):
+    "Wrap Blueprint.arguments so invalid parameters are 400s."
+
+    def wrapped(schema, *, location="json", **kwargs):
+        if location in _PARAMETER_LOCATIONS:
+            kwargs.setdefault("error_status_code", 400)
+        return arguments(schema, location=location, **kwargs)
+
+    return wrapped
+
+
+def api_blueprint(name, import_name, url_prefix, **kwargs):
+    """
+    flask-smorest Blueprint mounted under /api.
+
+    Routes are documented relative to /api (the spec's server url).
+
+    The name is the OpenAPI tag.  Capitalize it ("Books"): Lute's html
+    blueprints use the lowercase names.
+
+    Path parameters are camelCase in the route, like the rest of the
+    api, and snake_case in the view: @bp.route("/<id:bookId>") calls
+    view(book_id=...).
+
+    Invalid query, path or header parameters are 400s, invalid bodies
+    422s.
+    """
+    blp = flask_smorest.Blueprint(
+        name, import_name, url_prefix=f"/api{url_prefix}", **kwargs
+    )
+    blp.url_value_preprocessor(_snake_case_view_args)
+    blp.arguments = _parameter_errors_are_400(blp.arguments)
+    return blp

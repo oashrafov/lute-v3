@@ -21,3 +21,10 @@ DBNAME: lute.db
 
 # Set IS_DOCKER: true if this is run in a container.
 # IS_DOCKER: true
+
+# Origins allowed to call the /api from another origin, e.g. a frontend
+# served from a different host or port.  Set to [] to disable.
+# OPTIONAL (default: the Vite dev server, http://localhost:5173 and
+# http://127.0.0.1:5173)
+# CORS_ORIGINS:
+#   - http://localhost:5173
