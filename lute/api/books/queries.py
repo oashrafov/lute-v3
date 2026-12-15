@@ -197,15 +197,14 @@ def _row_to_item(row):
 
 
 def book_page(args):
-    "One page of the book list, and the counts."
+    "One page of the book list (all of it without a page size), and the counts."
     q = BookListQuery()
     filtered = q.base.where(and_(True, *q.conditions(args)))
-    size = args["page_size"]
-    rows = db.session.execute(
-        filtered.order_by(*q.order_by(args["sort"]))
-        .limit(size)
-        .offset((args["page"] - 1) * size)
-    ).all()
+    query = filtered.order_by(*q.order_by(args["sort"]))
+    size = args.get("page_size")
+    if size is not None:
+        query = query.limit(size).offset((args["page"] - 1) * size)
+    rows = db.session.execute(query).all()
     archived = q.base.where(Book.archived.is_(True))
     total_count = _count(q.base)
     archived_count = _count(archived)

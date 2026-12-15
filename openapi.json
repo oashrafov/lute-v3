@@ -489,6 +489,7 @@
           {
             "in": "query",
             "name": "page",
+            "description": "Ignored without pageSize.",
             "schema": {
               "type": "integer",
               "default": 1,
@@ -500,9 +501,9 @@
           {
             "in": "query",
             "name": "pageSize",
+            "description": "Omit for all the books.",
             "schema": {
               "type": "integer",
-              "default": 25,
               "minimum": 1,
               "maximum": 500
             },

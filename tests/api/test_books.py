@@ -319,6 +319,12 @@ def test_list_pages(client, library):
     assert _list(client, "pageSize=3&page=9")["data"] == []
 
 
+def test_list_without_page_size_is_all(client, library):
+    "No pageSize: every book, and page is ignored."
+    assert library
+    assert len(_list(client, "page=2")["data"]) == 4
+
+
 @pytest.mark.parametrize(
     "query,field",
     [

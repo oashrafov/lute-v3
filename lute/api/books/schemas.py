@@ -50,9 +50,14 @@ class BookListArgsIn(InSchema):
     "Query parameters of the book list."
 
     shelf = fields.String(load_default="active", validate=validate.OneOf(SHELVES))
-    page = fields.Integer(load_default=1, validate=validate.Range(min=1, max=MAX_PAGE))
+    page = fields.Integer(
+        load_default=1,
+        validate=validate.Range(min=1, max=MAX_PAGE),
+        metadata={"description": "Ignored without pageSize."},
+    )
     page_size = fields.Integer(
-        load_default=25, validate=validate.Range(min=1, max=MAX_PAGE_SIZE)
+        validate=validate.Range(min=1, max=MAX_PAGE_SIZE),
+        metadata={"description": "Omit for all the books."},
     )
     sort = fields.List(
         fields.String(validate=validate.OneOf(SORTS)),
