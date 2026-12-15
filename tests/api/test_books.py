@@ -461,11 +461,11 @@ def test_import_bad_file_is_422(client, name, content):
 
 
 class _FakeResponse:
-    "A requests.Response stand-in."
+    "A requests.Response stand-in: UTF-8 bytes, no charset declared."
 
-    text = (
+    content = (
         "<html><title>Una página</title><body><p>Hola.</p><p>Adiós.</p></body></html>"
-    )
+    ).encode("utf-8")
 
     def raise_for_status(self):
         "OK."
@@ -473,7 +473,7 @@ class _FakeResponse:
 
 def test_import_url(client, monkeypatch):
     "Title and text of the page."
-    monkeypatch.setattr(requests, "get", lambda url, timeout: _FakeResponse())
+    monkeypatch.setattr(requests, "get", lambda url, **_kwargs: _FakeResponse())
     response = client.post("/api/books/import/url", json={"url": "https://x.com/a"})
     assert response.status_code == 200
     assert response.json == {
@@ -486,8 +486,8 @@ def test_import_url(client, monkeypatch):
 def test_import_url_failure_is_422(client, monkeypatch):
     "Couldn't get the page."
 
-    def _fail(url, timeout):
-        raise requests.exceptions.ConnectionError(f"no {url} in {timeout}")
+    def _fail(url, **_kwargs):
+        raise requests.exceptions.ConnectionError(f"no {url}")
 
     monkeypatch.setattr(requests, "get", _fail)
     response = client.post("/api/books/import/url", json={"url": "https://x.com/a"})
