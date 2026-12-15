@@ -16,6 +16,7 @@ from lute.db.demo import Service as DemoService
 from lute.backup.service import Service as BackupService, BackupException
 from lute.settings.current import current_settings, refresh_global_settings
 from lute.settings.hotkey_data import categorized_hotkeys, hotkey_descriptions
+from lute.stats.service import get_reading_streak
 from lute.api.blueprint import api_blueprint
 from lute.api.settings.schemas import (
     AppInfoOut,
@@ -51,6 +52,7 @@ def get_app_state():
         "tutorial_book_id": demo.tutorial_book_id(),
         "language_choices": languages,
         "book_tags": BookRepository(db.session).get_book_tags(),
+        "reading_streak": get_reading_streak(db.session),
     }
 
 
@@ -80,6 +82,7 @@ def get_settings():
     return {
         "open_dictionary_popup_in_new_tab": s["open_popup_in_new_tab"],
         "stop_audio_on_term_selection": s["stop_audio_on_term_form_open"],
+        "show_streak_on_home": s["show_streak_on_home"],
         "stats_calculation_sample_size": int(s["stats_calc_sample_size"] or 5),
         "term_popup_promote_parent_translation": s[
             "term_popup_promote_parent_translation"

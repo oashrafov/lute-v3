@@ -30,6 +30,7 @@ def test_app_state_empty_db(client, empty_db):
         "tutorialBookId": None,
         "languageChoices": [],
         "bookTags": [],
+        "readingStreak": 0,
     }
 
 
@@ -42,6 +43,17 @@ def test_app_state_with_data(client, empty_db, spanish):
     assert body["hasLanguages"] is True
     assert body["hasBooks"] is True
     assert body["languageChoices"] == [{"id": spanish.id, "name": "Spanish"}]
+    assert body["readingStreak"] == 0
+
+
+def test_app_state_reading_streak(client, empty_db, spanish):
+    "Reading a page today starts a streak."
+    b = make_book("Hola", "Hola. Adios amigo.", spanish)
+    db.session.add(b)
+    db.session.commit()
+    response = client.post(f"/api/books/{b.id}/pages/1/read", json={})
+    assert response.status_code == 204
+    assert client.get("/api/app/state").json["readingStreak"] == 1
 
 
 def test_app_info(client):
@@ -55,6 +67,7 @@ def test_settings(client):
     "Settings have the documented types."
     body = client.get("/api/settings/form").json
     assert isinstance(body["openDictionaryPopupInNewTab"], bool)
+    assert body["showStreakOnHome"] is False
     assert isinstance(body["statsCalculationSampleSize"], int)
     assert body["japaneseScript"] in ("hiragana", "katakana", "alphabet")
     assert isinstance(body["backupCount"], int)

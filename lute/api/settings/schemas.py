@@ -6,6 +6,7 @@ from lute.api.schemas.common import (
     JsonInSchema,
     LocalDateTime,
     OutSchema,
+    count_field,
     status_field,
 )
 
@@ -31,6 +32,12 @@ class AppStateOut(OutSchema):
     )
     language_choices = fields.List(fields.Nested(LanguageChoiceOut))
     book_tags = fields.List(fields.String())
+    reading_streak = count_field(
+        metadata={
+            "description": "Consecutive days with a page read, up to today "
+            "(or yesterday, if nothing is read yet today)."
+        }
+    )
 
 
 class AppInfoOut(OutSchema):
@@ -47,6 +54,7 @@ class SettingsOut(OutSchema):
 
     open_dictionary_popup_in_new_tab = fields.Boolean()
     stop_audio_on_term_selection = fields.Boolean()
+    show_streak_on_home = fields.Boolean()
     stats_calculation_sample_size = fields.Integer()
     term_popup_promote_parent_translation = fields.Boolean()
     term_popup_show_components = fields.Boolean()
