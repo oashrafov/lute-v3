@@ -212,31 +212,16 @@ def test_errors_are_documented_as_problem_details(spec):
 ## Cross-origin
 
 
-ALLOWED = "http://localhost:5173"
-
-
-def test_cors_preflight_allowed_for_configured_origin(client):
-    "The dev frontend origin is allowed."
-    response = client.options(
+@pytest.mark.parametrize("origin", ["http://localhost:5173", "https://evil.test"])
+def test_no_cors_headers(client, origin):
+    "The api is same-origin only: no origin may read it from another."
+    preflight = client.options(
         "/api/openapi.json",
-        headers={"Origin": ALLOWED, "Access-Control-Request-Method": "GET"},
+        headers={"Origin": origin, "Access-Control-Request-Method": "GET"},
     )
-    assert response.headers.get("Access-Control-Allow-Origin") == ALLOWED
-
-
-def test_cors_not_allowed_for_other_origins(client):
-    "Other origins get no CORS headers."
-    response = client.options(
-        "/api/openapi.json",
-        headers={"Origin": "https://evil.test", "Access-Control-Request-Method": "GET"},
-    )
-    assert "Access-Control-Allow-Origin" not in response.headers
-
-
-def test_no_cors_headers_without_origin(client):
-    "No cors headers without origin."
-    response = client.get("/api/openapi.json")
-    assert "Access-Control-Allow-Origin" not in response.headers
+    response = client.get("/api/openapi.json", headers={"Origin": origin})
+    for r in (preflight, response):
+        assert not [h for h in r.headers.keys() if h.startswith("Access-Control-")]
 
 
 @pytest.mark.parametrize(
@@ -246,12 +231,11 @@ def test_no_cors_headers_without_origin(client):
         ({"Sec-Fetch-Site": "same-origin"}, False),
         ({"Sec-Fetch-Site": "none"}, False),
         ({"Sec-Fetch-Site": "cross-site", "Origin": "https://evil.test"}, True),
-        ({"Sec-Fetch-Site": "same-site", "Origin": "http://localhost:8000"}, True),
-        ({"Sec-Fetch-Site": "same-site", "Origin": ALLOWED}, False),
+        ({"Sec-Fetch-Site": "same-site", "Origin": "http://localhost:5173"}, True),
     ],
 )
 def test_cross_site_writes_are_rejected(client, headers, blocked):
-    "Writes from other sites are rejected, unless the origin is allowed."
+    "Writes from other sites (and other ports) are rejected."
     response = client.post("/api/no/such/thing", headers=headers)
     if blocked:
         body = assert_problem(response, 403)

@@ -10,7 +10,6 @@ at /api/openapi.json and committed as openapi.json at the repo root
 from apispec.ext.marshmallow import MarshmallowPlugin
 from apispec.ext.marshmallow.common import resolve_schema_cls
 from flask import request
-from flask_cors import CORS
 from flask_smorest.spec.plugins import FlaskPlugin
 from werkzeug.routing import IntegerConverter
 
@@ -123,46 +122,29 @@ def _configure(app):
         ] = "https://cdn.jsdelivr.net/npm/swagger-ui-dist/"
 
 
-def _init_cross_origin(app, allowed_origins):
+def _reject_cross_site_writes():
     """
-    Restrict cross-origin access to the api.
+    Keep other sites from changing data through the api.
 
-    CORS is only enabled for the given origins (e.g. a frontend dev
-    server).
-
-    Browsers send some cross-site requests without asking first (form
-    posts, multipart uploads), so a CORS policy alone doesn't stop
-    another site from changing data.  Writes from other sites are
-    rejected using the Sec-Fetch-Site header, which browsers always
-    set; non-browser clients don't send it and are not affected.
+    The api is same-origin only: frontends reach it through a proxy,
+    and it sends no CORS headers, so browsers don't let other sites
+    read its responses.  But browsers send some cross-site requests
+    without asking first (form posts, multipart uploads), so writes
+    from other sites are rejected using the Sec-Fetch-Site header,
+    which browsers always set.  Non-browser clients don't send it and
+    are not affected.
     """
-    if allowed_origins:
-        CORS(
-            app,
-            resources={f"{API_PREFIX}/*": {"origins": allowed_origins}},
-            always_send=False,
-        )
-
-    @app.before_request
-    def _reject_cross_site_writes():
-        if request.method in _SAFE_METHODS or not is_api_request():
-            return None
-        if request.headers.get("Sec-Fetch-Site") in (None, "same-origin", "none"):
-            return None
-        if request.headers.get("Origin") in allowed_origins:
-            return None
-        return problem_response(
-            403, "Cross-site requests can't change data through the api."
-        )
+    if request.method in _SAFE_METHODS or not is_api_request():
+        return None
+    if request.headers.get("Sec-Fetch-Site") in (None, "same-origin", "none"):
+        return None
+    return problem_response(
+        403, "Cross-site requests can't change data through the api."
+    )
 
 
-def init_api(app, cors_origins=None):
-    """
-    Add the api to the app.
-
-    cors_origins: origins (e.g. "http://localhost:5173") allowed to
-    call the api from another origin.
-    """
+def init_api(app):
+    "Add the api to the app."
     _configure(app)
     app.url_map.converters["id"] = IdConverter
     ma_plugin = MarshmallowPlugin(schema_name_resolver=_schema_name)
@@ -177,5 +159,5 @@ def init_api(app, cors_origins=None):
     api.register_converter(IdConverter, _id_param_schema)
     for blp in _blueprints():
         api.register_blueprint(blp)
-    _init_cross_origin(app, list(cors_origins or []))
+    app.before_request(_reject_cross_site_writes)
     return api

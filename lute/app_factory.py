@@ -354,7 +354,7 @@ def _create_app(app_config, extra_config):
     app.register_blueprint(cli_bp)
     if app_config.is_test_db:
         app.register_blueprint(dev_api_bp)
-    init_api(app, cors_origins=app_config.cors_origins)
+    init_api(app)
 
     return app
 

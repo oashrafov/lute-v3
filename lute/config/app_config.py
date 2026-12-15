@@ -68,14 +68,6 @@ class AppConfig:  # pylint: disable=too-many-instance-attributes
             "BACKUP_PATH", os.path.join(self.datapath, "backups")
         )
 
-        # Origins (e.g. a separately served frontend) allowed to call
-        # the /api from another origin.
-        self.cors_origins = config.get(
-            "CORS_ORIGINS", ["http://localhost:5173", "http://127.0.0.1:5173"]
-        )
-        if not isinstance(self.cors_origins, list):
-            raise ValueError("CORS_ORIGINS must be a list.")
-
     def _get_appdata_dir(self):
         "Get user's appdata directory from platformdirs."
         dirs = PlatformDirs("Lute3", "Lute3")
