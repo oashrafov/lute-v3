@@ -8,7 +8,6 @@ from flask_smorest import abort
 
 from lute.db import db
 from lute.models.book import Text
-from lute.models.language import Language
 from lute.models.repositories import BookRepository, BookTagRepository
 from lute.book.model import Book as BookDomain
 from lute.book.service import (
@@ -20,6 +19,7 @@ from lute.book.stats import Service as StatsService
 from lute.read.service import Service as ReadService
 from lute.read.render.service import Service as RenderService
 from lute.api.blueprint import api_blueprint
+from lute.api.languages.routes import get_language_or_404
 from lute.api.schemas.common import text_direction
 from lute.api.books.queries import book_page
 from lute.api.books.schemas import (
@@ -156,11 +156,10 @@ def list_books(args):
 @bp.route("", methods=["POST"])
 @bp.arguments(BookCreateIn, location="multipart")
 @bp.response(201, BookOut)
+@bp.alt_response(404, response="NOT_FOUND")
 def create_book(form):
     "Add a book; its text is split into pages."
-    if db.session.get(Language, form["language_id"]) is None:
-        message = f"No language with id {form['language_id']}."
-        abort(422, errors={"multipart": {"languageId": [message]}})
+    get_language_or_404(form["language_id"])
 
     book = BookDomain()
     book.title = form["title"]

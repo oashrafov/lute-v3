@@ -475,7 +475,7 @@ class ReferencesRepository:
         zws = chr(0x200B)  # zero-width space
         for row in rows:
             sentence = row[5].strip()
-            pattern = f"{zws}({term_lc}){zws}"
+            pattern = f"{zws}({re.escape(term_lc)}){zws}"
 
             def replace_match(m):
                 return f"{zws}<b>{m.group(0)}</b>{zws}"

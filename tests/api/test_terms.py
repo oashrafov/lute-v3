@@ -1,0 +1,497 @@
+"""
+Term endpoints.
+"""
+
+import csv
+import io
+import os
+import pytest
+from flask import current_app
+
+from lute.db import db
+from tests.utils import add_terms
+from tests.api.utils import assert_problem, problem_fields
+
+
+def _create(client, language, text, **fields):
+    "POST a new term, return the response."
+    body = {"languageId": language.id, "text": text}
+    body.update(fields)
+    return client.post("/api/terms", json=body)
+
+
+def _term_id(client, language, text, **fields):
+    response = _create(client, language, text, **fields)
+    assert response.status_code == 201, response.json
+    return response.json["id"]
+
+
+def _list(client, query=""):
+    response = client.get(f"/api/terms?{query}")
+    assert response.status_code == 200, response.json
+    return response.json
+
+
+def _texts(body):
+    return [t["text"] for t in body["data"]]
+
+
+## Create, get, update, delete
+
+
+@pytest.mark.usefixtures("empty_db")
+def test_create_term(client, spanish):
+    "Created with its fields; parents are created too."
+    response = _create(
+        client,
+        spanish,
+        " gatos\n",
+        status=3,
+        translation="cats",
+        pronunciation="GAH-tos",
+        tags=["noun", " animal "],
+        parents=["\tgato"],
+    )
+    assert response.status_code == 201
+    body = response.json
+    assert body == {
+        "id": body["id"],
+        "languageId": spanish.id,
+        "text": "gatos",
+        "status": 3,
+        "translation": "cats",
+        "pronunciation": "GAH-tos",
+        "tags": ["animal", "noun"],
+        "parents": ["gato"],
+        "syncStatus": False,
+        "image": None,
+        "imageUrl": None,
+    }
+    assert client.get(f"/api/terms/{body['id']}").json == body
+    parent = client.get(f"/api/terms/lookup?languageId={spanish.id}&text=gato").json
+    assert parent["id"] is not None
+    assert parent["translation"] == "cats"
+
+
+@pytest.mark.usefixtures("empty_db")
+def test_parents_are_distinct(client, spanish):
+    "Parents differing only in case are one parent; the term isn't its own."
+    response = _create(
+        client, spanish, "gatos", parents=["Gato", "gato", " GATO", "Gatos"]
+    )
+    assert response.status_code == 201
+    assert response.json["parents"] == ["Gato"]
+    term_id = response.json["id"]
+    response = client.patch(
+        f"/api/terms/{term_id}", json={"parents": ["Perro", "perro"]}
+    )
+    assert response.json["parents"] == ["Perro"]
+
+
+@pytest.mark.usefixtures("empty_db")
+def test_create_duplicate_term_is_409(client, spanish):
+    "Already exists, whatever the case."
+    _term_id(client, spanish, "gato")
+    assert_problem(_create(client, spanish, "Gato"), 409)
+
+
+@pytest.mark.usefixtures("empty_db")
+def test_create_term_in_missing_language_is_404(client, spanish):
+    "No such language."
+    response = client.post("/api/terms", json={"languageId": 9999, "text": "x"})
+    assert_problem(response, 404)
+    assert spanish
+
+
+@pytest.mark.parametrize(
+    "fields,field",
+    [
+        ({"text": ""}, "text"),
+        ({"text": "   "}, "text"),
+        ({"text": "\u200b\u00b6\x1f"}, "text"),
+        ({"status": 0}, "status"),
+        ({"status": "1"}, "status"),
+        ({"tags": [""]}, "tags.0"),
+        ({"parents": "gato"}, "parents"),
+        ({"syncStatus": 1}, "syncStatus"),
+        ({"notes": "x"}, "notes"),
+    ],
+)
+@pytest.mark.usefixtures("empty_db")
+def test_create_term_validation(client, spanish, fields, field):
+    "Invalid fields are 422s naming the field."
+    body = {"languageId": spanish.id, "text": "gato"}
+    body.update(fields)
+    response = client.post("/api/terms", json=body)
+    assert_problem(response, 422)
+    assert ("json", field) in problem_fields(response)
+
+
+def test_get_missing_term_is_404(client):
+    "No such term."
+    assert_problem(client.get("/api/terms/99999"), 404)
+
+
+@pytest.mark.usefixtures("empty_db")
+def test_get_term_keeps_status_0(client, spanish):
+    "Unknown terms are reported as such, and not changed."
+    term = add_terms(spanish, ["perro"])[0]
+    term.status = 0
+    db.session.commit()
+    assert client.get(f"/api/terms/{term.id}").json["status"] == 0
+    db.session.refresh(term)
+    assert term.status == 0
+
+
+@pytest.mark.usefixtures("empty_db")
+def test_update_term(client, spanish):
+    "Only the given fields change."
+    term_id = _term_id(client, spanish, "gato", translation="cat", tags=["a"])
+    response = client.patch(
+        f"/api/terms/{term_id}", json={"status": 5, "tags": ["b"], "translation": None}
+    )
+    assert response.status_code == 200
+    body = response.json
+    assert body["status"] == 5
+    assert body["tags"] == ["b"]
+    assert body["translation"] == ""
+    assert client.patch(f"/api/terms/{term_id}").json == body
+
+
+@pytest.mark.usefixtures("empty_db")
+def test_update_term_text_case_only(client, spanish):
+    "The case of the text can change, nothing else."
+    term_id = _term_id(client, spanish, "gato")
+    url = f"/api/terms/{term_id}"
+    assert client.patch(url, json={"text": "Gato"}).json["text"] == "Gato"
+    response = client.patch(url, json={"text": "gata"})
+    assert_problem(response, 422)
+    assert ("json", "text") in problem_fields(response)
+    assert client.get(url).json["text"] == "Gato"
+    assert client.patch(url, json={"text": "  gato\n"}).json["text"] == "gato"
+
+
+def test_update_missing_term_is_404(client):
+    "No such term."
+    assert_problem(client.patch("/api/terms/99999", json={"status": 1}), 404)
+
+
+@pytest.mark.usefixtures("empty_db")
+def test_delete_term(client, spanish):
+    "Gone."
+    term_id = _term_id(client, spanish, "gato")
+    response = client.delete(f"/api/terms/{term_id}")
+    assert response.status_code == 204
+    assert response.data == b""
+    assert_problem(client.get(f"/api/terms/{term_id}"), 404)
+    assert_problem(client.delete(f"/api/terms/{term_id}"), 404)
+
+
+@pytest.mark.usefixtures("empty_db")
+def test_bulk_update(client, spanish):
+    "All or nothing."
+    ids = [_term_id(client, spanish, t) for t in ("gato", "perro")]
+    response = client.post(
+        "/api/terms/bulk-update", json={"ids": ids, "changes": {"status": 99}}
+    )
+    assert response.status_code == 204
+    assert {client.get(f"/api/terms/{i}").json["status"] for i in ids} == {99}
+
+    response = client.post(
+        "/api/terms/bulk-update",
+        json={"ids": [ids[0], 99999], "changes": {"status": 1}},
+    )
+    assert_problem(response, 404)
+    assert client.get(f"/api/terms/{ids[0]}").json["status"] == 99
+
+
+@pytest.mark.parametrize(
+    "body,field",
+    [
+        ({"ids": [], "changes": {"status": 1}}, "ids"),
+        ({"ids": [1], "changes": {"status": 0}}, "changes.status"),
+        ({"ids": [1], "changes": {}}, "changes.status"),
+        ({"ids": [1]}, "changes"),
+        ({"ids": ["1"], "changes": {"status": 1}}, "ids.0"),
+    ],
+)
+def test_bulk_update_validation(client, body, field):
+    "Invalid bodies are 422s."
+    response = client.post("/api/terms/bulk-update", json=body)
+    assert_problem(response, 422)
+    assert ("json", field) in problem_fields(response)
+
+
+## Lookups
+
+
+@pytest.mark.usefixtures("empty_db")
+def test_lookup(client, spanish):
+    "An existing term, or a new unsaved one."
+    term_id = _term_id(client, spanish, "gato")
+    url = f"/api/terms/lookup?languageId={spanish.id}"
+    assert client.get(f"{url}&text=GATO").json["id"] == term_id
+    new = client.get(f"{url}&text=perro").json
+    assert new["id"] is None
+    assert new["text"] == "perro"
+    assert new["status"] == 1
+    assert client.get(f"{url}&text=perro").json["id"] is None
+
+
+@pytest.mark.parametrize(
+    "query,status",
+    [
+        ("languageId=9999&text=gato", 404),
+        ("text=gato", 400),
+        ("languageId=1&text=", 400),
+        ("languageId=1&text=%20", 400),
+    ],
+)
+def test_lookup_errors(client, query, status):
+    "Missing language, missing or blank text."
+    assert_problem(client.get(f"/api/terms/lookup?{query}"), status)
+
+
+@pytest.mark.usefixtures("empty_db")
+def test_search(client, spanish):
+    "Best matches first."
+    for t in ("gatito", "gato", "perro"):
+        _term_id(client, spanish, t)
+    body = client.get(f"/api/terms/search?languageId={spanish.id}&q=gat").json
+    assert [m["text"] for m in body] == ["gatito", "gato"]
+    assert set(body[0].keys()) == {"id", "text", "translation", "status"}
+    limited = client.get(f"/api/terms/search?languageId={spanish.id}&q=gat&limit=1")
+    assert len(limited.json) == 1
+
+
+def _read_book(client, spanish, text):
+    "Add a one page book and mark it read."
+    data = {"title": "Libro", "text": text, "languageId": spanish.id}
+    book = client.post("/api/books", data=data, content_type="multipart/form-data")
+    url = f"/api/books/{book.json['id']}/pages/1/read"
+    assert client.post(url, json={}).status_code == 204
+    return book.json["id"]
+
+
+@pytest.mark.usefixtures("empty_db")
+def test_references(client, spanish):
+    "Sentences of read pages, the term in bold."
+    book_id = _read_book(client, spanish, "Tengo un gato. Hola.")
+    body = client.get(f"/api/terms/references?languageId={spanish.id}&text=gato").json
+    assert body["text"] == "gato"
+    ref = body["inflections"][0]["references"][0]
+    assert ref["sentence"] == "Tengo un <b>gato</b>."
+    assert ref["bookId"] == book_id
+    assert ref["pageNumber"] == 1
+
+    none = client.get(f"/api/terms/references?languageId={spanish.id}&text=perro")
+    assert none.json == {"text": "perro", "inflections": []}
+
+
+@pytest.mark.usefixtures("empty_db")
+def test_references_of_text_with_regex_characters(client, spanish):
+    "The term text is matched literally."
+    _read_book(client, spanish, "Hola (gato).")
+    url = f"/api/terms/references?languageId={spanish.id}&text=gato)."
+    response = client.get(url)
+    assert response.status_code == 200
+    sentence = response.json["inflections"][0]["references"][0]["sentence"]
+    assert sentence == "Hola (<b>gato).</b>"
+
+
+## Popup
+
+
+@pytest.mark.usefixtures("empty_db")
+def test_popup(client, spanish):
+    "Translation, parents, images."
+    term_id = _term_id(
+        client, spanish, "gatos", translation="cats", parents=["gato"], image="g.jpg"
+    )
+    lookup = f"/api/terms/lookup?languageId={spanish.id}&text=gato"
+    parent_id = client.get(lookup).json["id"]
+    client.patch(f"/api/terms/{parent_id}", json={"translation": "cat"})
+    body = client.get(f"/api/terms/{term_id}/popup").json
+    assert body["text"] == "gatos (gato)"
+    assert body["translation"] == "cats"
+    assert body["parents"] == [
+        {"text": "gato", "translation": "cat", "pronunciation": "", "tags": []}
+    ]
+    # The new parent got the term's image.
+    assert body["images"] == [
+        {"url": f"/api/userimages/{spanish.id}/g.jpg", "terms": ["gatos", "gato"]}
+    ]
+
+
+@pytest.mark.usefixtures("empty_db")
+def test_popup_with_nothing_to_show(client, spanish):
+    "Still the term, with empty fields."
+    term_id = _term_id(client, spanish, "gato")
+    assert client.get(f"/api/terms/{term_id}/popup").json == {
+        "text": "gato",
+        "translation": "",
+        "pronunciation": "",
+        "tags": [],
+        "parents": [],
+        "components": [],
+        "images": [],
+    }
+
+
+def test_popup_of_missing_term_is_404(client):
+    "No such term."
+    assert_problem(client.get("/api/terms/99999/popup"), 404)
+
+
+## Lists
+
+
+@pytest.fixture(name="vocab")
+def fixture_vocab(client, empty_db, spanish, english):
+    "A few terms."
+    return {
+        "gatos": _term_id(client, spanish, "gatos", parents=["gato"], status=2),
+        "perro": _term_id(client, spanish, "perro", translation="dog", tags=["pet"]),
+        "cat": _term_id(client, english, "cat", status=99),
+        "pct": _term_id(client, english, "100%", translation="all"),
+    }
+
+
+def test_list_item(client, vocab, spanish):
+    "Item fields."
+    item = _list(client, f"ids={vocab['perro']}")["data"][0]
+    created = item.pop("createdAt")
+    assert created.endswith("+00:00")
+    assert item == {
+        "id": vocab["perro"],
+        "text": "perro",
+        "languageId": spanish.id,
+        "languageName": "Spanish",
+        "textDirection": "ltr",
+        "parents": [],
+        "translation": "dog",
+        "pronunciation": "",
+        "status": 1,
+        "tags": ["pet"],
+        "imageUrl": None,
+    }
+
+
+@pytest.mark.parametrize(
+    "query,expected",
+    [
+        ("sort=text:asc", ["100%", "cat", "gato", "gatos", "perro"]),
+        ("sort=text:desc", ["perro", "gatos", "gato", "cat", "100%"]),
+        ("sort=status:desc&sort=text:asc", ["cat", "gato", "gatos", "100%", "perro"]),
+        ("q=gat&sort=text:asc", ["gato", "gatos"]),
+        ("q=dog", ["perro"]),
+        ("q=english&sort=text:asc", ["100%", "cat"]),
+        ("text=ga&textMode=startsWith&sort=text:asc", ["gato", "gatos"]),
+        ("text=gato&textMode=equals", ["gato"]),
+        ("text=%25", ["100%"]),
+        ("text=' OR 1=1 --", []),
+        ("parents=gato", ["gatos"]),
+        ("translation=do&translationMode=startsWith", ["perro"]),
+        ("tags=pet&tagsMode=equals", ["perro"]),
+        ("status=99", ["cat"]),
+        ("status=1&status=99&sort=text:asc", ["100%", "cat", "perro"]),
+        ("parentsOnly=true&sort=text:asc", ["100%", "cat", "gato", "perro"]),
+        ("createdFrom=2000-01-01&createdTo=2000-12-31", []),
+    ],
+)
+def test_list_filters_and_sorts(client, vocab, query, expected):
+    "Filters are combined; LIKE wildcards in values are literal."
+    assert vocab
+    assert _texts(_list(client, query)) == expected
+
+
+def test_list_ids_include_parents(client, vocab):
+    "The terms and their parents."
+    body = _list(client, f"ids={vocab['gatos']}&sort=text:asc")
+    assert _texts(body) == ["gato", "gatos"]
+
+
+def test_list_counts_and_pages(client, vocab):
+    "totalCount is all terms; filteredCount covers all pages."
+    assert vocab
+    body = _list(client, "sort=text:asc&pageSize=1&page=2&q=gat")
+    assert _texts(body) == ["gatos"]
+    assert body["totalCount"] == 5
+    assert body["filteredCount"] == 2
+
+
+@pytest.mark.parametrize(
+    "query,field",
+    [
+        ("sort=text", "sort.0"),
+        ("status=7", "status.0"),
+        ("pageSize=0", "pageSize"),
+        ("textMode=regex", "textMode"),
+        ("createdFrom=today", "createdFrom"),
+        ("parentsOnly=maybe", "parentsOnly"),
+        ("ids=x", "ids.0"),
+    ],
+)
+def test_list_parameter_validation(client, query, field):
+    "Invalid parameters are 400s naming the parameter."
+    response = client.get(f"/api/terms?{query}")
+    assert_problem(response, 400)
+    assert ("query", field) in problem_fields(response)
+
+
+def test_export(client, vocab):
+    "All filtered terms, in the term import format."
+    assert vocab
+    response = client.get("/api/terms/export?sort=text:asc")
+    assert response.status_code == 200
+    assert response.mimetype == "text/csv"
+    assert "attachment" in response.headers["Content-Disposition"]
+    rows = list(csv.reader(io.StringIO(response.get_data(as_text=True))))
+    assert rows[0] == [
+        "term",
+        "parent",
+        "translation",
+        "language",
+        "tags",
+        "added",
+        "status",
+        "link_status",
+        "pronunciation",
+    ]
+    assert [r[0] for r in rows[1:]] == ["100%", "cat", "gato", "gatos", "perro"]
+    gatos = rows[4]
+    assert gatos[1:5] == ["gato", "", "Spanish", ""]
+    assert gatos[6:] == ["2", "", ""]
+
+    filtered = client.get("/api/terms/export?q=dog").get_data(as_text=True)
+    assert [r[0] for r in csv.reader(io.StringIO(filtered))] == ["term", "perro"]
+
+
+## Tags
+
+
+@pytest.mark.usefixtures("empty_db")
+def test_tags(client, spanish):
+    "Tags with their term counts; suggestions are the texts."
+    _term_id(client, spanish, "gato", tags=["noun", "pet"])
+    _term_id(client, spanish, "perro", tags=["pet"])
+    body = client.get("/api/terms/tags").json
+    assert [(t["text"], t["termCount"]) for t in body] == [("noun", 1), ("pet", 2)]
+    assert client.get("/api/terms/tags/suggestions").json == ["noun", "pet"]
+
+
+## Images
+
+
+@pytest.mark.usefixtures("empty_db")
+def test_user_image(client, spanish):
+    "Served from the language's user images; missing or outside is 404."
+    image_dir = os.path.join(current_app.env_config.userimagespath, str(spanish.id))
+    os.makedirs(image_dir, exist_ok=True)
+    with open(os.path.join(image_dir, "g.jpg"), "wb") as f:
+        f.write(b"JPEG")
+    response = client.get(f"/api/userimages/{spanish.id}/g.jpg")
+    assert response.status_code == 200
+    assert response.data == b"JPEG"
+    assert_problem(client.get(f"/api/userimages/{spanish.id}/nope.jpg"), 404)
+    assert_problem(client.get(f"/api/userimages/{spanish.id}/../g.jpg"), 404)

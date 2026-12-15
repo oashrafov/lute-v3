@@ -95,7 +95,6 @@ def test_create_book_with_audio(client, spanish):
     [
         ({"title": ""}, "title"),
         ({"text": ""}, "text"),
-        ({"languageId": "9999"}, "languageId"),
         ({"languageId": "x"}, "languageId"),
         ({"splitBy": "chapters"}, "splitBy"),
         ({"wordsPerPage": "0"}, "wordsPerPage"),
@@ -109,6 +108,12 @@ def test_create_book_validation(client, spanish, fields, field):
     response = _create(client, spanish, **fields)
     assert_problem(response, 422)
     assert ("form", field) in problem_fields(response)
+
+
+@pytest.mark.usefixtures("empty_db")
+def test_create_book_in_missing_language_is_404(client, spanish):
+    "No such language."
+    assert_problem(_create(client, spanish, languageId="9999"), 404)
 
 
 def test_get_missing_book_is_404(client):

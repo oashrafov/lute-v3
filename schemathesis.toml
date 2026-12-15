@@ -25,6 +25,12 @@ checks.positive_data_acceptance.expected-statuses = ["2xx", "404", "409", "422"]
 include-name = "POST /books/import/file"
 checks.positive_data_acceptance.expected-statuses = ["2xx", "404", "409", "422"]
 
+# Only the case of a term's text can change, so a new text is a 422
+# depending on the term's current text.
+[[operations]]
+include-name = "PATCH /terms/{termId}"
+checks.positive_data_acceptance.expected-statuses = ["2xx", "404", "409", "422"]
+
 # A book's audio is a 404 until audio is added to the book, which the
 # stateful phase takes for a missing created resource.
 [[operations]]
