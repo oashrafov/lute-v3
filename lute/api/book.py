@@ -4,11 +4,12 @@ import os
 import json
 from datetime import datetime
 
-from flask import Blueprint, jsonify, send_file, current_app, request
+from flask import Blueprint, abort, send_file, current_app, request
 from sqlalchemy import text as SQLText
 
 from lute.db import db
 from lute.models.book import Text, Book as BookModel
+from lute.models.language import Language
 from lute.models.repositories import BookRepository
 from lute.book.model import Book, Repository
 from lute.book.service import (
@@ -20,7 +21,15 @@ from lute.read.service import Service as ReadService
 from lute.read.render.service import Service as RenderService
 from lute.book.stats import Service as StatsService
 from lute.utils.data_tables import supported_parser_type_criteria
-from lute.api.utils.utils import get_filter, parse_url_params
+from lute.api.utils.utils import (
+    SqlConditions,
+    add_filter,
+    escape_like,
+    in_clause,
+    order_by_sql,
+    parse_id_list,
+    parse_url_params,
+)
 from lute.api.sql.book import books as base_sql
 
 
@@ -40,8 +49,7 @@ def create_book():
     """
     create new book
     """
-    data = request.form
-    data = {k: None if v == "undefined" else v for k, v in data.items()}
+    data = _form_data()
     files_dict = request.files.to_dict()
 
     book = Book()
@@ -49,13 +57,21 @@ def create_book():
     try:
         book_service = BookService()
 
-        book.title = data["title"]
-        book.text = data["text"]
-        book.language_id = data["languageId"]
-        book.source_uri = data["source"]
-        book.book_tags = data["tags"]
-        book.threshold_page_tokens = int(data["wordsPerPage"])
-        book.split_by = data["splitBy"]
+        book.title = data.get("title")
+        book.text = data.get("text")
+        book.language_id = _int_or_400(data.get("languageId"), "languageId")
+        book.source_uri = data.get("source")
+        book.book_tags = _form_tags()
+        book.threshold_page_tokens = _int_or_400(
+            data.get("wordsPerPage") or 250, "wordsPerPage"
+        )
+        book.split_by = data.get("splitBy") or "paragraphs"
+        if not book.title or not book.text:
+            abort(400, description="title and text are required.")
+        if book.split_by not in ("paragraphs", "sentences"):
+            abort(400, description="splitBy must be paragraphs or sentences.")
+        if db.session.get(Language, book.language_id) is None:
+            abort(400, description=f"No language with id {book.language_id}.")
 
         audio_file = files_dict.get("audioFile", None)
         if audio_file:
@@ -82,7 +98,7 @@ def create_book():
         }, 201
 
     except BookImportException as e:
-        return e.message, 400
+        abort(400, description=e.message)
 
 
 def get_books():
@@ -92,12 +108,13 @@ def get_books():
         request
     )
 
-    where = [f"WHERE LgParserType in ({ supported_parser_type_criteria() })"]
+    conds = SqlConditions()
+    conds.add(f"LgParserType in ({ supported_parser_type_criteria() })")
     shelf = request.args.get("shelf", "active")
     if shelf == "active":
-        where.append(" AND BkArchived != TRUE")
+        conds.add("BkArchived != TRUE")
     elif shelf == "archived":
-        where.append(" AND BkArchived = TRUE")
+        conds.add("BkArchived = TRUE")
 
     fields = {
         "title": {"num": False, "column": "BkTitle"},
@@ -111,53 +128,35 @@ def get_books():
     # Apply Filters
     for flt in filters:
         field = flt.get("id")
-        value = flt.get("value", "").strip()
+        if field not in fields:
+            abort(400, description=f"Unknown filter field: {field}")
+        value = str(flt.get("value", "")).strip()
         mode = filter_modes.get(field, "contains")
-
-        where.append(
-            get_filter(mode, fields[field]["column"], value, fields[field]["num"])
-        )
+        add_filter(conds, mode, fields[field]["column"], value, fields[field]["num"])
 
     # Apply Global Filter
     if global_filter:
+        pattern = conds.param(f"%{escape_like(global_filter)}%")
+        clauses = [
+            f"BkTitle LIKE {pattern} ESCAPE '\\'",
+            f"LgName LIKE {pattern} ESCAPE '\\'",
+        ]
         if global_filter.isdigit():
-            where.append(
-                f""" AND (BkTitle LIKE '%{global_filter}%' OR
-                            LgName LIKE '%{global_filter}%' OR
-                            WordCount = {global_filter} OR
-                            UnknownPercent = {global_filter}
-                        )"""
-            )
-        else:
-            where.append(
-                f""" AND (
-                            BkTitle LIKE '%{global_filter}%' OR
-                            LgName LIKE '%{global_filter}%'
-                        )"""
-            )
+            num = conds.param(int(global_filter))
+            clauses += [f"WordCount = {num}", f"UnknownPercent = {num}"]
+        conds.add(" OR ".join(clauses))
+
     # Apply Sorting
-    order_by = ""
-    if sorting:
-        sort_clauses = []
-        for sort in sorting:
-            field = sort.get("id")
-            desc_order = sort.get("desc", False)
-
-            sort_clauses.append(
-                f"{fields[field]['column']} {'DESC' if desc_order else 'ASC'} NULLS LAST"
-            )
-
-        # Add the ORDER BY clause
-        if sort_clauses:
-            order_by = " ORDER BY " + ", ".join(sort_clauses)
+    columns = {k: v["column"] for k, v in fields.items()}
+    order_by = order_by_sql(sorting, columns)
 
     # Apply Pagination
     limit = ""
     if size != -1:
-        limit = f" LIMIT {size} OFFSET {start}"
+        limit = f" LIMIT {conds.param(size)} OFFSET {conds.param(start)}"
 
-    realbase = f"({base_sql}) realbase".replace("\n", " ")
-    filtered = f"SELECT COUNT(*) FROM {realbase} {' '.join(where)}"
+    where_sql = conds.where_sql()
+    filtered = f"SELECT COUNT(*) FROM ({base_sql}) realbase {where_sql}"
     archived = """
                 SELECT COUNT(*) AS ArchivedBookCount
                 FROM books
@@ -168,20 +167,27 @@ def get_books():
             FROM books
             """
 
-    filtered_count = db.session.execute(SQLText(filtered)).scalar()
+    filtered_count = db.session.execute(SQLText(filtered), conds.params).scalar()
     archived_count = db.session.execute(SQLText(archived)).scalar() or 0
     total_count = db.session.execute(SQLText(total)).scalar()
     active_count = total_count - archived_count
 
-    final_query = f"{base_sql} {' '.join(where)} {order_by} {limit}"
-    results = db.session.execute(SQLText(final_query)).fetchall()
+    final_query = f"SELECT * FROM ({base_sql}) realbase {where_sql} {order_by} {limit}"
+    results = db.session.execute(SQLText(final_query), conds.params).fetchall()
 
     books_list = []
     for row in results:
         books_list.append(_book_row_to_dict(row))
 
-    pinned = json.loads(request.args.get("pinned", '{"top": [], "bottom": []}'))
-    pinned_ids = pinned["top"] + pinned["bottom"]
+    try:
+        pinned = json.loads(request.args.get("pinned", '{"top": [], "bottom": []}'))
+    except ValueError:
+        abort(400, description="pinned must be json.")
+    if not isinstance(pinned, dict):
+        abort(400, description="pinned must be a json object.")
+    pinned_ids = parse_id_list(
+        json.dumps(pinned.get("top", []) + pinned.get("bottom", [])), "pinned"
+    )
     pinned_books = _get_pinned_books(pinned_ids)
 
     books_list.extend(pinned_books)
@@ -199,9 +205,7 @@ def get_books():
 def get_book(bookid):
     "get book"
 
-    book = _find_book(bookid)
-    if book is None:
-        return jsonify("No such book"), 404
+    book = _get_book_or_404(bookid)
 
     page_num = 1
     text = book.texts[0]
@@ -233,20 +237,8 @@ def get_book(bookid):
             if book.audio_filename
             else None
         ),
-        # mock bookmarks
-        "bookmarks": [
-            {
-                "page": 2,
-                "sentences": [
-                    {
-                        "id": 2,
-                        "description": "description_2",
-                    },
-                    {"id": 6, "description": "description_6"},
-                    {"id": 8, "description": "description_8"},
-                ],
-            },
-        ],
+        # Sentence bookmarks are not implemented in the backend yet.
+        "bookmarks": [],
     }
 
     return book_dict
@@ -256,12 +248,11 @@ def get_book(bookid):
 def edit_book(bookid):
     "Edit a book"
 
-    data = request.form
-    data = {k: None if v == "undefined" else v for k, v in data.items()}
+    data = _form_data()
 
     action = data.get("action")
     if action in ("archive", "unarchive"):
-        book = _find_book(bookid)
+        book = _get_book_or_404(bookid)
         book.archived = action == "archive"
 
         db.session.add(book)
@@ -275,57 +266,71 @@ def edit_book(bookid):
         return response, 200
 
     if action == "edit":
-        files_dict = request.files.to_dict()
+        _get_book_or_404(bookid)
         repo = Repository(db.session)
         book = repo.load(bookid)
 
-        for key, value in data.items():
-            if hasattr(book, key):
-                setattr(book, key, value)
+        if "title" in data:
+            if not data["title"]:
+                abort(400, description="title is required.")
+            book.title = data["title"]
+        if "source" in data:
+            book.source_uri = data["source"]
+        if "tags" in request.form:
+            book.book_tags = _form_tags()
 
-        audio_file = files_dict.get("audio_file", None)
+        audio_file = request.files.get("audioFile")
         if audio_file:
-            setattr(book, "audio_stream", audio_file.stream)
-            setattr(book, "audio_stream_filename", audio_file.filename)
+            book.audio_stream = audio_file.stream
+            book.audio_stream_filename = audio_file.filename
+            book.audio_bookmarks = None
+            book.audio_current_pos = None
 
         svc = BookService()
-        svc.import_book(book, db.session)
+        try:
+            svc.import_book(book, db.session)
+        except BookImportException as e:
+            abort(400, description=e.message)
 
         return {"id": book.id, "title": book.title}, 200
 
     if action == "updateAudioData":
-        book = _find_book(bookid)
+        book = _get_book_or_404(bookid)
         position = data.get("position")
         bookmarks = data.get("bookmarks")
 
-        if position:
-            book.audio_current_pos = float(position)
-        if bookmarks:
+        if position is not None:
+            try:
+                book.audio_current_pos = float(position)
+            except ValueError:
+                abort(400, description="position must be a number.")
+        if bookmarks is not None:
             book.audio_bookmarks = bookmarks
 
-        if position or bookmarks:
+        if position is not None or bookmarks is not None:
             db.session.add(book)
             db.session.commit()
 
         return {"id": book.id, "title": book.title}, 200
 
     if action == "markPageAsRead":
-        pagenum = data.get("page")
-        mark_rest_as_known = data.get("markRestAsKnown", False)
+        book = _get_book_or_404(bookid)
+        pagenum = _int_or_400(data.get("pageNum"), "pageNum")
+        mark_rest_as_known = str(data.get("markRestAsKnown", "")).lower() == "true"
 
         service = ReadService(db.session)
         service.mark_page_read(bookid, pagenum, mark_rest_as_known)
 
         return {"id": book.id, "title": book.title}, 200
 
-    return "", 400
+    abort(400, description=f"Unknown action: {action}")
 
 
 @bp.route("/<int:bookid>", methods=["DELETE"])
 def delete_book(bookid):
     "delete a book."
 
-    b = _find_book(bookid)
+    b = _get_book_or_404(bookid)
 
     db.session.delete(b)
     db.session.commit()
@@ -341,7 +346,7 @@ def parse_content_from_url():
     try:
         b = service.book_data_from_url(url)
     except BookImportException as e:
-        return e.message, 400
+        abort(400, description=e.message)
 
     return {"title": b.title, "source": b.source_uri, "text": b.text}
 
@@ -356,7 +361,10 @@ def parse_file_contents():
     file = files_dict.get("file", None)
     text = ""
     if file:
-        text = fte.get_file_content(file.filename, file.stream)
+        try:
+            text = fte.get_file_content(file.filename, file.stream)
+        except (BookImportException, ValueError) as e:
+            abort(400, description=str(e))
 
     return {"text": text}
 
@@ -364,9 +372,7 @@ def parse_file_contents():
 @bp.route("/<int:bookid>/pages/<int:pagenum>", methods=["GET"])
 def get_page_content(bookid, pagenum):
     "get page content"
-    book = _find_book(bookid)
-    if book is None:
-        return jsonify("No such book"), 404
+    book = _get_book_or_404(bookid)
 
     text, paragraphs = _load_page_content(book, pagenum)
 
@@ -377,13 +383,11 @@ def get_page_content(bookid, pagenum):
 def commit_page(bookid, pagenum):
     "commit page to db"
 
-    book = _find_book(bookid)
-    if book is None:
-        return jsonify("No such book"), 404
+    book = _get_book_or_404(bookid)
 
     text = book.text_at_page(pagenum)
 
-    should_track = request.get_json().get("shouldTrack", True)
+    should_track = (request.get_json(silent=True) or {}).get("shouldTrack", True)
     _commit_session(book, text, should_track)
 
     _, paragraphs = _load_page_content(book, pagenum)
@@ -397,34 +401,25 @@ def commit_page(bookid, pagenum):
 def get_audio(bookid):
     "Serve the audio, no caching."
     dirname = current_app.env_config.useraudiopath
-    br = BookRepository(db.session)
-    book = br.find(bookid)
+    book = _get_book_or_404(bookid)
+    if not book.audio_filename:
+        abort(404, description="Book has no audio.")
     fname = os.path.join(dirname, book.audio_filename)
-    try:
-        return send_file(fname, as_attachment=True, max_age=0)
-    except FileNotFoundError:
-        return (
-            jsonify(
-                {
-                    "error": "Audio file not found: {}".format(
-                        fname.rsplit("useraudio\\")[-1]
-                    )
-                }
-            ),
-            404,
-        )
+    if not os.path.isfile(fname):
+        abort(404, description="Audio file not found.")
+    return send_file(fname, as_attachment=True, max_age=0)
 
 
 @bp.route("/<int:bookid>/stats", methods=["GET"])
 def get_stats(bookid):
     "Calc stats for the book using the status distribution."
-    book = _find_book(bookid)
+    book = _get_book_or_404(bookid)
     svc = StatsService(db.session)
     status_distribution = svc.calc_status_distribution(book)
 
     sum_words = sum(status_distribution.values())
     if sum_words == 0:
-        return ""
+        return []
 
     status_distribution[99] = status_distribution.get(98, 0) + status_distribution.get(
         99, 0
@@ -463,6 +458,47 @@ def _find_book(bookid):
     return br.find(bookid)
 
 
+def _get_book_or_404(bookid):
+    "Find book from db, or abort with 404."
+    book = _find_book(bookid)
+    if book is None:
+        abort(404, description=f"No book with id {bookid}.")
+    return book
+
+
+def _form_data():
+    """
+    request.form as a dict.
+
+    The frontend used to send JavaScript null/undefined as strings.
+    """
+    return {
+        k: None if v in ("undefined", "null") else v for k, v in request.form.items()
+    }
+
+
+def _form_tags():
+    """
+    Tags from the form: either one "tags" field per tag, or one
+    comma-separated "tags" field (the older frontend format).
+    """
+    tags = []
+    for raw in request.form.getlist("tags"):
+        if raw in ("undefined", "null"):
+            continue
+        tags.extend(t.strip() for t in raw.split(","))
+    return [t for t in tags if t != ""]
+
+
+def _int_or_400(value, name):
+    "Convert to int, or abort with 400."
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        abort(400, description=f"{name} must be an integer.")
+    return None  # unreachable, for pylint
+
+
 def _commit_session(dbbook, text, track_page_open=False):
     "commit current page"
 
@@ -490,9 +526,9 @@ def _load_page_content(dbbook, pagenum):
 def _get_pinned_books(ids):
     books_list = []
     if ids:
-        ids_tuple = tuple(ids) if len(ids) > 1 else tuple([ids[0], ids[0]])
-        query = f"{base_sql} WHERE books.BkID IN {ids_tuple}"
-        result = db.session.execute(SQLText(query)).fetchall()
+        conds = SqlConditions()
+        query = f"{base_sql} WHERE books.BkID IN ({in_clause(conds, ids)})"
+        result = db.session.execute(SQLText(query), conds.params).fetchall()
 
         for row in result:
             books_list.append(_book_row_to_dict(row))
@@ -512,7 +548,7 @@ def _book_row_to_dict(row):
         "wordCount": row.WordCount,
         "pageCount": row.PageCount,
         "currentPage": row.PageNum,
-        "tags": row.TagList.split(",") if row.TagList else [],
+        "tags": row.TagList.split(", ") if row.TagList else [],
         "isCompleted": row.IsCompleted == 1,
         "unknownPercent": row.UnknownPercent,
         "isArchived": row.BkArchived == 1,

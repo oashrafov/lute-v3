@@ -3,7 +3,7 @@ Languages endpoints
 """
 
 from urllib.parse import urlparse
-from flask import Blueprint, request
+from flask import Blueprint, abort, request
 
 from sqlalchemy import text as SQLText
 from lute.parse.registry import supported_parsers
@@ -65,31 +65,36 @@ def get_predefined_languages():
 def create_language():
     "Create a predefined language and its stories."
 
-    data = request.get_json()
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or not isinstance(data.get("name"), str):
+        abort(400, description="name is required.")
 
-    if data["loadStories"]:
+    if data.get("loadStories"):
+        name = data["name"]
         service = LangService(db.session)
-        lang_id = service.load_language_def(data["name"])
+        predefined = [p.name for p in service.supported_predefined_languages()]
+        if name not in predefined:
+            abort(404, description=f"No predefined language named {name}.")
+        if db.session.query(LanguageModel).filter_by(name=name).first():
+            abort(409, description=f"Language {name} already exists.")
+        lang_id = service.load_language_def(name)
 
-        return {"id": lang_id}, 201
+        return {"id": lang_id, "name": name}, 201
 
-    return {"message": "bad request"}, 400
+    abort(400, description="Only loading predefined languages is supported.")
+    return None  # unreachable, for pylint
 
 
 @bp.route("/presets/<string:langname>", methods=["GET"])
 def get_predefined_language(langname):
     "get predefined language form data"
 
-    if langname is None:
-        return ""
-
     service = LangService(db.session)
     predefined = service.supported_predefined_languages()
     candidates = [lang for lang in predefined if lang.name == langname]
-    if len(candidates) == 1:
-        language = candidates[0]
-    else:
-        return ""
+    if len(candidates) != 1:
+        abort(404, description=f"No predefined language named {langname}.")
+    language = candidates[0]
 
     return _lang_to_dict(language)
 
@@ -100,10 +105,9 @@ def get_user_language(langid):
     get existing language form data
     """
 
-    if not langid:
-        return "Language does not exist"
-
     language = db.session.get(LanguageModel, langid)
+    if language is None:
+        abort(404, description=f"No language with id {langid}.")
 
     return _lang_to_dict(language)
 

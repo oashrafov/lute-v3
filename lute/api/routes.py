@@ -25,16 +25,11 @@ def wipe_db():
     """
     wipe demo database
     """
-    response = ""
     demosvc = DemoService(db.session)
     if demosvc.contains_demo_data():
         demosvc.delete_demo_data()
 
-        response = {
-            "message": "Success",
-        }
-
-    return response, 204
+    return "", 204
 
 
 @bp.route("/settings/db", methods=["PATCH"])
@@ -42,16 +37,11 @@ def deactivate_demo():
     """
     deactivate demo mode
     """
-    response = ""
     demosvc = DemoService(db.session)
     if demosvc.contains_demo_data():
         demosvc.remove_flag()
 
-        response = {
-            "message": "Success",
-        }
-
-    return response, 200
+    return "", 204
 
 
 @bp.route("/initial", methods=["GET"])

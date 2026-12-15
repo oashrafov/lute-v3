@@ -2,16 +2,24 @@
 
 import os
 import csv
-import json
 
-from flask import Blueprint, jsonify, send_file, current_app, request
+from flask import Blueprint, abort, jsonify, send_file, current_app, request
 from sqlalchemy import text as SQLText
 
 from lute.db import db
 from lute.read.service import Service as ReadService
 from lute.term.model import Repository, ReferencesRepository
 from lute.utils.data_tables import supported_parser_type_criteria
-from lute.api.utils.utils import get_filter, parse_url_params
+from lute.models.language import Language
+from lute.api.utils.utils import (
+    SqlConditions,
+    add_filter,
+    escape_like,
+    in_clause,
+    order_by_sql,
+    parse_id_list,
+    parse_url_params,
+)
 from lute.api.sql.term import terms as terms_base_sql
 from lute.api.sql.term import tags as tags_base_sql
 
@@ -19,113 +27,120 @@ from lute.api.sql.term import tags as tags_base_sql
 bp = Blueprint("api_terms", __name__, url_prefix="/api/terms")
 
 
-@bp.route("/", methods=["GET"])
-def get_terms():
-    "term json data for table."
+_TERM_FIELDS = {
+    "text": "WoText",
+    "parents": "ParentText",
+    "translation": "WoTranslation",
+    "languageName": "LgName",
+    "status": "StID",
+    "createdAt": "WoCreated",
+    "tags": "TagList",
+}
 
-    start, size, filters, filter_modes, global_filter, sorting = parse_url_params(
-        request
-    )
+_STATUSES = [0, 1, 2, 3, 4, 5, 99, 98]
 
-    where = [f"WHERE LgParserType in ({ supported_parser_type_criteria() })"]
+
+def _two_values(value, field):
+    "A [from, to] filter value."
+    if not isinstance(value, list) or len(value) != 2:
+        abort(400, description=f"{field} filter must be a [from, to] pair.")
+    return value
+
+
+def _term_query_parts():
+    "WHERE conditions and ORDER BY for the terms list, from the request."
+    _, _, filters, filter_modes, global_filter, sorting = parse_url_params(request)
+
+    conds = SqlConditions()
+    conds.add(f"LgParserType in ({ supported_parser_type_criteria() })")
 
     if request.args.get("parentsOnly", "false") == "true":
-        where.append("AND ParentText IS NULL")
+        conds.add("ParentText IS NULL")
 
-    ids = json.loads(request.args.get("ids", "[]"))
+    ids = parse_id_list(request.args.get("ids", "[]"), "ids")
     if ids:
-        ids_str = ", ".join(map(str, ids))
+        ids_sql = in_clause(conds, ids)
         # FIX - parent terms don't get filtered (for status specifically)
-        parentsql = f"select WpParentWoID from wordparents where WpWoID in ({ids_str})"
-        where.append(f" AND (WordID IN ({ids_str})) OR (WordID IN ({parentsql}))")
-
-    fields = {
-        "text": "WoText",
-        "parents": "ParentText",
-        "translation": "WoTranslation",
-        "languageName": "LgName",
-        "status": "StID",
-        "createdAt": "WoCreated",
-        "tags": "TagList",
-    }
+        parentsql = f"select WpParentWoID from wordparents where WpWoID in ({ids_sql})"
+        conds.add(f"WordID IN ({ids_sql}) OR WordID IN ({parentsql})")
 
     for flt in filters:
         field = flt.get("id")
         value = flt.get("value", "")
-        mode = filter_modes.get(field, "contains")
-
-        if field in fields and field not in ("status", "createdAt"):
-            where.append(get_filter(mode, fields[field], value))
+        if field not in _TERM_FIELDS:
+            abort(400, description=f"Unknown filter field: {field}")
 
         if field == "status":
-            value0 = value[0]
-            value1 = value[1]
-            statuses = [0, 1, 2, 3, 4, 5, 99, 98]
-
-            if value0 == value1:
-                where.append(f" AND StID = {statuses[value0]}")
-                continue
-
-            status_range = statuses[value0 : value1 + 1]
-            where.append(f" AND StID IN ({', '.join(map(str, status_range))})")
+            # value is a [from, to] pair of indexes into _STATUSES.
+            lo, hi = _two_values(value, field)
+            valid = all(
+                isinstance(i, int) and 0 <= i < len(_STATUSES) for i in (lo, hi)
+            )
+            if not valid:
+                abort(400, description="status filter indexes are out of range.")
+            status_range = _STATUSES[lo : hi + 1]
+            if not status_range:
+                abort(400, description="status filter range is empty.")
+            conds.add(f"StID IN ({in_clause(conds, status_range)})")
 
         elif field == "createdAt":
-            value0 = value[0]
-            value1 = value[1]
+            date_from, date_to = _two_values(value, field)
+            if date_from:
+                conds.add(f"WoCreated >= {conds.param(str(date_from))}")
+            if date_to:
+                conds.add(f"WoCreated <= {conds.param(str(date_to))}")
 
-            if not value0 and not value1:
-                continue
-
-            where.append(f" AND WoCreated BETWEEN '{value0}' AND '{value1}'")
+        else:
+            mode = filter_modes.get(field, "contains")
+            add_filter(conds, mode, _TERM_FIELDS[field], value)
 
     if global_filter:
         if global_filter.isdigit():
-            where.append(
-                f""" AND (WoCreated LIKE '%{global_filter}%' OR
-                            StID = {global_filter}
-                        )"""
-            )
+            pattern = conds.param(f"%{escape_like(global_filter)}%")
+            status = conds.param(int(global_filter))
+            conds.add(f"WoCreated LIKE {pattern} ESCAPE '\\' OR StID = {status}")
         else:
-            where.append(
-                f""" AND (
-                            WoText LIKE '%{global_filter}%' OR
-                            ParentText LIKE '%{global_filter}%' OR
-                            WoTranslation LIKE '%{global_filter}%' OR
-                            LgName LIKE '%{global_filter}%'
-                        )"""
+            pattern = conds.param(f"%{escape_like(global_filter)}%")
+            conds.add(
+                " OR ".join(
+                    f"{col} LIKE {pattern} ESCAPE '\\'"
+                    for col in ("WoText", "ParentText", "WoTranslation", "LgName")
+                )
             )
 
     # initial sorting (status filtering messes up default sorting)
-    sort_clauses = ["WoCreated DESC"]
-    if sorting:
-        sort_clauses = []
-        for sort in sorting:
-            field = sort.get("id")
-            desc_order = sort.get("desc", False)
+    order_by = order_by_sql(sorting, _TERM_FIELDS) or " ORDER BY WoCreated DESC"
 
-            if field in fields:
-                sort_clauses.append(
-                    f"{fields[field]} {'DESC' if desc_order else 'ASC'} NULLS LAST"
-                )
+    return conds, order_by
 
-    order_by = " ORDER BY " + ", ".join(sort_clauses)
 
+def _term_rows(paginate=True):
+    "Filtered, sorted rows for the terms list."
+    start, size, _, _, _, _ = parse_url_params(request)
+    conds, order_by = _term_query_parts()
     limit = ""
-    if size != -1:
-        limit = f" LIMIT {size} OFFSET {start}"
+    if paginate and size != -1:
+        limit = f" LIMIT {conds.param(size)} OFFSET {conds.param(start)}"
+    query = f"SELECT * FROM ({terms_base_sql}) realbase {conds.where_sql()}"
+    filtered = f"SELECT COUNT(*) FROM ({query})"
+    filtered_count = db.session.execute(SQLText(filtered), conds.params).scalar()
+    rows = db.session.execute(
+        SQLText(f"{query} {order_by} {limit}"), conds.params
+    ).fetchall()
+    return rows, filtered_count
 
-    realbase = f"({terms_base_sql}) realbase".replace("\n", " ")
-    total = """
-            SELECT COUNT(*) AS TotalTermCount
-            FROM words
-            """
 
-    filtered = f"SELECT COUNT(*) FROM {realbase} {' '.join(where)}"
-    final_query = f"{terms_base_sql} {' '.join(where)} {order_by} {limit}"
+def _split_list(s):
+    "Split a GROUP_CONCAT(x, ', ') list."
+    return s.split(", ") if s else []
 
-    filtered_count = db.session.execute(SQLText(filtered)).scalar()
-    total_count = db.session.execute(SQLText(total)).scalar()
-    results = db.session.execute(SQLText(final_query)).fetchall()
+
+@bp.route("/", methods=["GET"])
+def get_terms():
+    "term json data for table."
+
+    results, filtered_count = _term_rows()
+    total_count = db.session.execute(SQLText("SELECT COUNT(*) FROM words")).scalar()
 
     response = []
     for row in results:
@@ -136,13 +151,13 @@ def get_terms():
                 "languageId": row.LgID,
                 "textDirection": "rtl" if row.LgRightToLeft == 1 else "ltr",
                 "text": row.WoText,
-                "parents": row.ParentText.split(",") if row.ParentText else [],
+                "parents": _split_list(row.ParentText),
                 "translation": row.WoTranslation or "",
                 "pronunciation": row.WoRomanization or "",
                 "status": row.StID,
                 "imageSource": row.WiSource or "",
                 "createdAt": row.WoCreated,
-                "tags": row.TagList.split(",") if row.TagList else [],
+                "tags": _split_list(row.TagList),
                 # "statusLabel": row.StText,
             }
         )
@@ -177,32 +192,40 @@ def get_term_tags():
 @bp.route("/export", methods=["GET"])
 def export_terms():
     "Generate export file of terms."
-    # !!! NEED TO GET ALL DATA, NOT FILTERED OR PAGINATED (OR CAN USE PARAMS FOR CUSTOM EXPORT)
+    # Exports every term matching the current filters, not just one page.
     export_file = os.path.join(current_app.env_config.temppath, "terms.csv")
-    term_data = get_terms()
-    # Term data is an array of dicts, with the sql field name as dict
-    # keys.  These need to be mapped to headings.
-    heading_to_fieldname = {
-        "Term": "text",
-        "Parent": "parents",
-        "Translation": "translation",
-        "Language": "language",
-        "Status": "status",
-        "Added on": "createdAt",
-        "Pronunciation": "pronunciation",
-    }
-
-    headings = heading_to_fieldname.keys()
+    rows, _ = _term_rows(paginate=False)
+    headings = [
+        "term",
+        "parent",
+        "translation",
+        "language",
+        "tags",
+        "added",
+        "status",
+        "link_status",
+        "pronunciation",
+    ]
     output_data = [
-        [r[heading_to_fieldname[fieldname]] for fieldname in headings]
-        for r in term_data
+        [
+            r.WoText,
+            r.ParentText,
+            r.WoTranslation,
+            r.LgName,
+            r.TagList,
+            r.WoCreated,
+            r.StID,
+            r.SyncStatus,
+            r.WoRomanization,
+        ]
+        for r in rows
     ]
     with open(export_file, "w", encoding="utf-8", newline="") as f:
         csv_writer = csv.writer(f)
         csv_writer.writerow(headings)
         csv_writer.writerows(output_data)
 
-    return send_file(export_file, as_attachment=True)
+    return send_file(export_file, as_attachment=True, download_name="Terms.csv")
 
 
 @bp.route("/<int:termid>", methods=["GET"])
@@ -210,7 +233,10 @@ def get_term_by_id(termid):
     "single word term"
 
     repo = Repository(db.session)
-    term = repo.load(termid)
+    try:
+        term = repo.load(termid)
+    except ValueError:
+        abort(404, description=f"No term with id {termid}.")
 
     return _term_to_dict(term)
 
@@ -219,6 +245,7 @@ def get_term_by_id(termid):
 def get_term_by_text(langid, text):
     "multi word term"
 
+    _language_or_404(langid)
     usetext = text.replace("LUTESLASH", "/")
     repo = Repository(db.session)
     term = repo.find_or_new(langid, usetext)
@@ -228,30 +255,14 @@ def get_term_by_text(langid, text):
 
 @bp.route("/", methods=["POST"])
 def create_term():
-    "create term"
-
-    data = request.form
-    # text = data.get("text")
-    text = data.get("langId")
-
-    print(data)
-
-    # usetext = text.replace("LUTESLASH", "/")
-    # repo = Repository(db.session)
-    # term = repo.find_or_new(langid, usetext)
-
-    # print(term, "ID")
-
-    return {"id": -1, "text": text}, 201
+    "create term (not implemented yet)"
+    abort(501, description="Creating terms is not implemented yet.")
 
 
 @bp.route("/<int:termid>", methods=["PATCH"])
 def edit_term(termid):
-    "edit term"
-
-    print(request.form)
-
-    return {"id": termid, "text": "text"}, 200
+    "edit term (not implemented yet)"
+    abort(501, description=f"Editing terms (term {termid}) is not implemented yet.")
 
 
 @bp.route("/", methods=["PATCH"])
@@ -261,12 +272,23 @@ def bulk_edit():
     """
     repo = Repository(db.session)
 
-    data = request.get_json()
+    data = request.get_json(silent=True)
+    valid = isinstance(data, list) and all(
+        isinstance(t, dict)
+        and isinstance(t.get("id"), int)
+        and t.get("status") in (1, 2, 3, 4, 5, 98, 99)
+        for t in data
+    )
+    if not valid:
+        abort(400, description="Expected a list of {id, status}.")
 
     for term in data:
         term_id = term["id"]
         status = term["status"]
-        term = repo.load(term_id)
+        try:
+            term = repo.load(term_id)
+        except ValueError:
+            abort(404, description=f"No term with id {term_id}.")
         term.status = status
         repo.add(term)
 
@@ -277,11 +299,8 @@ def bulk_edit():
 
 @bp.route("/<int:termid>", methods=["DELETE"])
 def delete_term(termid):
-    "delete term"
-
-    print(request.data)
-
-    return {"id": termid, "text": "text"}
+    "delete term (not implemented yet)"
+    abort(501, description=f"Deleting terms (term {termid}) is not implemented yet.")
 
 
 @bp.route("<int:termid>/popup", methods=["GET"])
@@ -326,6 +345,8 @@ def get_term_popup(termid):
 def get_sentences(langid, text):
     "Get sentences for terms."
 
+    _language_or_404(langid)
+    text = text.replace("LUTESLASH", "/")
     repo = Repository(db.session)
     refs_repo = ReferencesRepository(db.session)
     # Use find_or_new(): if the user clicks on a parent tag
@@ -366,9 +387,11 @@ def get_sentences(langid, text):
 def get_term_suggestions(text, langid):
     "term suggestions for parent data"
 
+    text = text.replace("LUTESLASH", "/")
     if text.strip() == "" or langid == 0:
         return []
 
+    _language_or_404(langid)
     repo = Repository(db.session)
     matches = repo.find_matches(langid, text)
 
@@ -393,6 +416,12 @@ def get_tag_suggestions():
     return repo.get_term_tags()
 
 
+def _language_or_404(langid):
+    "Abort with 404 if the language doesn't exist."
+    if db.session.get(Language, langid) is None:
+        abort(404, description=f"No language with id {langid}.")
+
+
 def _term_to_dict(term):
     if term.status == 0:
         term.status = 1
@@ -405,7 +434,8 @@ def _term_to_dict(term):
         "status": term.status,
         "translation": term.translation or "",
         "pronunciation": term.romanization or "",
-        "notes": "placeholder note",
+        # Term notes are not implemented in the backend yet.
+        "notes": "",
         "shouldSyncStatus": term.sync_status,
         "tags": term.term_tags,
         "parents": term.parents,

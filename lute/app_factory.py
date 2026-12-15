@@ -19,6 +19,7 @@ from flask import (
     send_from_directory,
     jsonify,
 )
+from werkzeug.exceptions import HTTPException
 from sqlalchemy.event import listens_for
 from sqlalchemy.pool import Pool
 from flask_cors import CORS
@@ -111,6 +112,25 @@ def _setup_app_dirs(app_config):
     ]
     for rec in required_dirs:
         _setup_app_dir(rec[0], rec[1])
+
+
+def _is_api_request():
+    "True if the current request is for the JSON api."
+    return request.path == "/api" or request.path.startswith("/api/")
+
+
+def _api_error_response(code, title, detail=None):
+    """
+    JSON (RFC 9457 problem details) error for api requests.
+
+    Never includes a traceback.
+    """
+    response = jsonify(
+        {"type": "about:blank", "title": title, "status": code, "detail": detail}
+    )
+    response.status_code = code
+    response.mimetype = "application/problem+json"
+    return response
 
 
 def _add_base_routes(app, app_config):
@@ -257,11 +277,21 @@ def _add_base_routes(app, app_config):
         ] = "no-store, no-cache, must-revalidate, max-age=0"
         return response
 
+    @app.errorhandler(HTTPException)
+    def _http_exception(e):
+        "JSON errors for the api, default error pages elsewhere."
+        if _is_api_request():
+            return _api_error_response(e.code, e.name, e.description)
+        return e
+
     @app.errorhandler(500)
     def _internal_server_error(e):  # pylint: disable=unused-argument
         """
         Custom error handler for 500 Internal Server Error
         """
+        if _is_api_request():
+            # Flask has already logged the exception.
+            return _api_error_response(500, "Internal Server Error")
         exception_info = traceback.format_exc()
         # Should add logging ...
         # app.logger.error(exception_info)
@@ -277,8 +307,10 @@ def _add_base_routes(app, app_config):
         )
 
     @app.errorhandler(404)
-    def _page_not_found(e):  # pylint: disable=unused-argument
+    def _page_not_found(e):
         "Show custom error page on 404."
+        if _is_api_request():
+            return _api_error_response(404, "Not Found", e.description)
         return (
             render_template(
                 "errors/404_error.html",
