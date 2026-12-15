@@ -63,13 +63,20 @@ def get_language_or_404(language_id):
     return lang
 
 
-def _presets():
-    "Supported predefined languages, by name."
-    return LanguageService(db.session).supported_predefined_languages()
+def _preset_def_or_404(service, name):
+    "The definition of the supported predefined language, or abort with 404."
+    for langdef in service.get_supported_defs():
+        if langdef.language_name == name:
+            return langdef
+    abort(404, message=f"No predefined language named {name}.")
+    return None
 
 
-def _existing_names():
-    return set(db.session.scalars(select(Language.name)).all())
+def _language_exists(name):
+    "True if a language has exactly this name."
+    return db.session.scalar(
+        select(select(Language.id).where(Language.name == name).exists())
+    )
 
 
 @bp.route("", methods=["GET"])
@@ -80,7 +87,7 @@ def list_languages():
         {
             "id": row.id,
             "name": row.name,
-            "text_direction": "rtl" if row.right_to_left else "ltr",
+            "text_direction": text_direction(row),
             "book_count": row.book_count,
             "term_count": row.term_count,
         }
@@ -96,17 +103,15 @@ def list_languages():
 def create_language(args):
     "Add a predefined language, and optionally its sample books."
     name = args["name"]
-    presets = {lang.name: lang for lang in _presets()}
-    if name not in presets:
-        abort(404, message=f"No predefined language named {name}.")
-    if name in _existing_names():
+    service = LanguageService(db.session)
+    preset = _preset_def_or_404(service, name)
+    if _language_exists(name):
         abort(409, message=f"Language {name} already exists.")
 
-    service = LanguageService(db.session)
     if args["load_stories"]:
         language_id = service.load_language_def(name)
     else:
-        lang = service.get_language_def(name).language
+        lang = preset.language
         db.session.add(lang)
         db.session.commit()
         language_id = lang.id
@@ -121,8 +126,9 @@ def create_language(args):
 )
 def list_presets():
     "Predefined languages that can be added."
-    existing = _existing_names()
-    return jsonify([lang.name for lang in _presets() if lang.name not in existing])
+    existing = set(db.session.scalars(select(Language.name)).all())
+    defs = LanguageService(db.session).get_supported_defs()
+    return jsonify([d.language_name for d in defs if d.language_name not in existing])
 
 
 @bp.route("/presets/<name>", methods=["GET"])
@@ -130,10 +136,8 @@ def list_presets():
 @bp.alt_response(404, response="NOT_FOUND")
 def get_preset(name):
     "Settings of a predefined language."
-    matches = [lang for lang in _presets() if lang.name == name]
-    if not matches:
-        abort(404, message=f"No predefined language named {name}.")
-    return language_settings(matches[0])
+    service = LanguageService(db.session)
+    return language_settings(_preset_def_or_404(service, name).language)
 
 
 @bp.route("/defaults", methods=["GET"])
