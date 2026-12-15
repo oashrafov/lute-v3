@@ -8,7 +8,7 @@ import pytest
 from lute.db import db
 from lute.models.repositories import SystemSettingRepository
 from tests.utils import make_book
-from tests.api.utils import assert_problem
+from tests.api.utils import assert_problem, problem_fields
 
 
 @pytest.fixture(name="demo_flag")
@@ -77,8 +77,58 @@ def test_shortcuts(client):
 
 
 def test_shortcuts_post_not_allowed(client):
-    "Saving shortcuts isn't implemented."
+    "Shortcuts are saved with PUT."
     assert_problem(client.post("/api/shortcuts"), 405)
+
+
+def _keys(client):
+    "Shortcut ids to their keys."
+    return {s["id"]: s["key"] for s in client.get("/api/shortcuts").json}
+
+
+def test_update_shortcuts(client):
+    "Given shortcuts change, others don't, and every shortcut is returned."
+    before = _keys(client)
+    response = client.put(
+        "/api/shortcuts",
+        json={
+            "keys": {"hotkey_NextWord": "shift+KeyN", "hotkey_PrevWord": "KeyG KeyG"}
+        },
+    )
+    assert response.status_code == 200, response.json
+    returned = {s["id"]: s["key"] for s in response.json}
+    assert returned == _keys(client)
+    assert returned["hotkey_NextWord"] == "shift+KeyN"
+    assert returned["hotkey_PrevWord"] == "KeyG KeyG"
+    assert returned["hotkey_Status1"] == before["hotkey_Status1"]
+
+
+@pytest.mark.parametrize("cleared", [None, ""])
+def test_update_shortcuts_unsets(client, cleared):
+    "Null or an empty string unsets a shortcut."
+    response = client.put("/api/shortcuts", json={"keys": {"hotkey_Status1": cleared}})
+    assert response.status_code == 200, response.json
+    assert _keys(client)["hotkey_Status1"] is None
+
+
+def test_update_shortcuts_unknown_id(client):
+    "Only known shortcuts can be set, and nothing changes otherwise."
+    before = _keys(client)
+    response = client.put(
+        "/api/shortcuts",
+        json={"keys": {"hotkey_NextWord": "KeyX", "hotkey_Nope": "KeyY"}},
+    )
+    assert_problem(response, 422)
+    assert problem_fields(response) == {("json", "keys")}
+    assert _keys(client) == before
+
+
+@pytest.mark.parametrize(
+    "body", [{}, {"keys": []}, {"keys": {"hotkey_NextWord": 1}}, {"other": {}}]
+)
+def test_update_shortcuts_invalid_body(client, body):
+    "The body is an object of string keys."
+    assert_problem(client.put("/api/shortcuts", json=body), 422)
 
 
 def test_backups_create_list_download(client, app_context):

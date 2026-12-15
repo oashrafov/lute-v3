@@ -2,7 +2,12 @@
 
 from marshmallow import fields, validate
 
-from lute.api.schemas.common import LocalDateTime, OutSchema, status_field
+from lute.api.schemas.common import (
+    JsonInSchema,
+    LocalDateTime,
+    OutSchema,
+    status_field,
+)
 
 
 class LanguageChoiceOut(OutSchema):
@@ -108,6 +113,23 @@ class ShortcutOut(OutSchema):
     )
     category = fields.String()
     description = fields.String()
+
+
+class ShortcutsIn(JsonInSchema):
+    "New key combinations for some shortcuts."
+
+    keys = fields.Dict(
+        keys=fields.String(),
+        values=fields.String(allow_none=True, validate=validate.Length(max=100)),
+        required=True,
+        metadata={
+            "description": (
+                'Shortcut id to its key combination, e.g. {"hotkey_NextWord":'
+                ' "ArrowRight"}. Null or "" unsets it. Shortcuts not given are'
+                " unchanged."
+            )
+        },
+    )
 
 
 class BackupOut(OutSchema):

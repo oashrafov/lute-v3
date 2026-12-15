@@ -14,7 +14,7 @@ from lute.models.repositories import UserSettingRepository
 from lute.book.model import Repository as BookRepository
 from lute.db.demo import Service as DemoService
 from lute.backup.service import Service as BackupService, BackupException
-from lute.settings.current import current_settings
+from lute.settings.current import current_settings, refresh_global_settings
 from lute.settings.hotkey_data import categorized_hotkeys, hotkey_descriptions
 from lute.api.blueprint import api_blueprint
 from lute.api.settings.schemas import (
@@ -24,6 +24,7 @@ from lute.api.settings.schemas import (
     BackupOut,
     SettingsOut,
     ShortcutOut,
+    ShortcutsIn,
     ThemeOut,
 )
 
@@ -134,10 +135,8 @@ def get_theme():
     }
 
 
-@bp.route("/shortcuts", methods=["GET"])
-@bp.response(200, ShortcutOut(many=True))
-def get_shortcuts():
-    "Keyboard shortcuts, by category."
+def _shortcuts():
+    "Every shortcut, by category, with its key combination."
     descriptions = hotkey_descriptions()
     query = select(UserSetting.key, UserSetting.value).where(
         UserSetting.key.in_(descriptions.keys())
@@ -153,6 +152,31 @@ def get_shortcuts():
         for category, hotkeys in categorized_hotkeys().items()
         for hotkey in hotkeys
     ]
+
+
+@bp.route("/shortcuts", methods=["GET"])
+@bp.response(200, ShortcutOut(many=True))
+def get_shortcuts():
+    "Keyboard shortcuts, by category."
+    return _shortcuts()
+
+
+@bp.route("/shortcuts", methods=["PUT"])
+@bp.arguments(ShortcutsIn)
+@bp.response(200, ShortcutOut(many=True))
+def update_shortcuts(args):
+    "Set the key combinations of shortcuts. Returns every shortcut."
+    keys = args["keys"]
+    unknown = sorted(set(keys) - set(hotkey_descriptions()))
+    if unknown:
+        abort(422, errors={"json": {"keys": [f"Unknown shortcuts: {unknown}."]}})
+    repo = UserSettingRepository(db.session)
+    for hotkey, key in keys.items():
+        # The old UI stores an unset shortcut as "".
+        repo.set_value(hotkey, (key or "").strip())
+    db.session.commit()
+    refresh_global_settings(db.session)
+    return _shortcuts()
 
 
 def _list_backups(backup_dir):
