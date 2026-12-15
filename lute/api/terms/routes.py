@@ -111,7 +111,7 @@ def _save(repo, term):
     "Save the term, return it reloaded."
     dbterm = repo.add(term)
     repo.commit()
-    return _load_or_404(Repository(db.session), dbterm.id)
+    return _load_or_404(repo, dbterm.id)
 
 
 def _clean(s):
@@ -133,7 +133,7 @@ def _popup_images(dbterm):
     for t in [dbterm, *dbterm.parents]:
         image = t.get_current_image()
         if image:
-            terms_by_url[image_url(t.language.id, image)].append(_clean(t.text))
+            terms_by_url[image_url(t.language_id, image)].append(_clean(t.text))
     return [{"url": url, "terms": terms} for url, terms in terms_by_url.items()]
 
 
@@ -157,9 +157,9 @@ def create_term(fields):
     "Add a term."
     _language_or_404(fields["language_id"])
     repo = Repository(db.session)
-    if repo.find(fields["language_id"], fields["text"]) is not None:
-        abort(409, message=f"Term {fields['text']} already exists.")
     term = repo.find_or_new(fields["language_id"], fields["text"])
+    if term.id is not None:
+        abort(409, message=f"Term {fields['text']} already exists.")
     _set_fields(term, fields)
     try:
         saved = _save(repo, term)

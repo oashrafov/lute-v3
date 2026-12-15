@@ -7,7 +7,6 @@ from flask import current_app, send_file
 from flask_smorest import abort
 
 from lute.db import db
-from lute.models.book import Text
 from lute.models.repositories import BookRepository, BookTagRepository
 from lute.book.model import Book as BookDomain
 from lute.book.service import (
@@ -63,10 +62,11 @@ def _text_or_404(book, page_num):
 
 
 def _current_page(book):
+    "Page number of the book's current text, or 1."
     if book.current_tx_id:
-        text = db.session.get(Text, book.current_tx_id)
-        if text is not None and text.bk_id == book.id:
-            return text.order
+        for text in book.texts:
+            if text.id == book.current_tx_id:
+                return text.order
     return 1
 
 
@@ -93,7 +93,7 @@ def book_detail(book):
     return {
         "id": book.id,
         "title": book.title,
-        "language_id": book.language.id,
+        "language_id": book.language_id,
         "language_name": book.language.name,
         "text_direction": text_direction(book.language),
         "source_uri": book.source_uri or None,
@@ -103,6 +103,13 @@ def book_detail(book):
         "archived": bool(book.archived),
         "audio": audio,
     }
+
+
+def _clear_audio(book):
+    "Remove the book's audio file name, position and bookmarks."
+    book.audio_filename = None
+    book.audio_current_pos = None
+    book.audio_bookmarks = None
 
 
 def _check_audio_file(audio_file):
@@ -271,9 +278,9 @@ def put_audio(files, book_id):
     book = get_book_or_404(book_id)
     audio_file = files["audio_file"]
     _check_audio_file(audio_file)
-    book.audio_filename = BookService().save_audio_file(audio_file)
-    book.audio_current_pos = None
-    book.audio_bookmarks = None
+    filename = BookService().save_audio_file(audio_file)
+    _clear_audio(book)
+    book.audio_filename = filename
     db.session.add(book)
     db.session.commit()
     return book_detail(book)
@@ -285,9 +292,7 @@ def put_audio(files, book_id):
 def delete_audio(book_id):
     "Remove the audio from the book (the file is kept)."
     book = get_book_or_404(book_id)
-    book.audio_filename = None
-    book.audio_current_pos = None
-    book.audio_bookmarks = None
+    _clear_audio(book)
     db.session.add(book)
     db.session.commit()
 
