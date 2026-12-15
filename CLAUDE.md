@@ -69,6 +69,8 @@ in `lute/api/` and is mounted at `/api`.
   - `errors.py`: problem details;
   - `schemas/common.py`: base schemas and fields;
   - `filters.py`: LIKE and range conditions;
+  - `queries.py`: list query helpers (counts, paging, sorts,
+    concatenated lists);
   - `spec.py`: the app that writes the spec.
 - Create blueprints with
   `api_blueprint("Terms", __name__, url_prefix="/terms")`. The name is

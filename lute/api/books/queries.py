@@ -2,7 +2,7 @@
 
 from datetime import datetime, time
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, case, or_, select
 from sqlalchemy.sql import functions as sqlf
 
 from lute.db import db
@@ -10,9 +10,14 @@ from lute.models.book import Book, BookStats, BookTag, Text, booktags
 from lute.models.language import Language
 from lute.parse.registry import supported_parser_types
 from lute.api.filters import range_conditions, text_condition
-
-# Separates tags in the concatenated tag list; can't be typed in a tag.
-_TAG_SEPARATOR = "\x1f"
+from lute.api.queries import (
+    concat_list,
+    count_rows,
+    paginate,
+    sort_clauses,
+    split_list,
+)
+from lute.api.schemas.common import text_direction
 
 _texts = Text.__table__
 _tags = BookTag.__table__
@@ -38,7 +43,7 @@ def _tag_lists():
     return (
         select(
             booktags.c.BtBkID.label("book_id"),
-            func.group_concat(_tags.c.T2Text, _TAG_SEPARATOR).label("tags"),
+            concat_list(_tags.c.T2Text).label("tags"),
         )
         .select_from(booktags.join(_tags, _tags.c.T2ID == booktags.c.BtT2ID))
         .group_by(booktags.c.BtBkID)
@@ -155,13 +160,7 @@ class BookListQuery:
 
     def order_by(self, sorts):
         "Order by clauses for the field:direction sorts, then id."
-        clauses = []
-        for s in sorts:
-            field, direction = s.split(":")
-            column = self.columns[field]
-            clauses.append(column.desc() if direction == "desc" else column.asc())
-        clauses.append(Book.id)
-        return clauses
+        return sort_clauses(self.columns, sorts, Book.id)
 
 
 def _start_of(d):
@@ -172,23 +171,19 @@ def _end_of(d):
     return None if d is None else datetime.combine(d, time.max)
 
 
-def _count(query):
-    return db.session.scalar(select(sqlf.count()).select_from(query.subquery()))
-
-
 def _row_to_item(row):
     return {
         "id": row.id,
         "title": row.title,
         "language_id": row.language_id,
         "language_name": row.language_name,
-        "text_direction": "rtl" if row.right_to_left else "ltr",
+        "text_direction": text_direction(row),
         "source_uri": row.source_uri or None,
         "audio_filename": row.audio_filename or None,
         "word_count": row.word_count,
         "page_count": row.page_count,
         "current_page": row.current_page,
-        "tags": sorted(row.tags.split(_TAG_SEPARATOR)) if row.tags else [],
+        "tags": sorted(split_list(row.tags)),
         "archived": bool(row.archived),
         "completed": bool(row.completed),
         "unknown_percent": row.unknown_percent,
@@ -196,22 +191,27 @@ def _row_to_item(row):
     }
 
 
+def _shelf_counts(base):
+    "Number of books in the list, and how many of them are archived."
+    books = base.subquery()
+    archived = case((books.c.archived.is_(True), 1), else_=0)
+    return db.session.execute(
+        select(sqlf.count(), sqlf.coalesce(sqlf.sum(archived), 0)).select_from(books)
+    ).one()
+
+
 def book_page(args):
     "One page of the book list (all of it without a page size), and the counts."
     q = BookListQuery()
     filtered = q.base.where(and_(True, *q.conditions(args)))
     query = filtered.order_by(*q.order_by(args["sort"]))
-    size = args.get("page_size")
-    if size is not None:
-        query = query.limit(size).offset((args["page"] - 1) * size)
+    query = paginate(query, args["page"], args.get("page_size"))
     rows = db.session.execute(query).all()
-    archived = q.base.where(Book.archived.is_(True))
-    total_count = _count(q.base)
-    archived_count = _count(archived)
+    total_count, archived_count = _shelf_counts(q.base)
     return {
         "data": [_row_to_item(r) for r in rows],
         "total_count": total_count,
-        "filtered_count": _count(filtered),
+        "filtered_count": count_rows(filtered),
         "active_count": total_count - archived_count,
         "archived_count": archived_count,
     }

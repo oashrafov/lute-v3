@@ -2,7 +2,7 @@
 
 from datetime import datetime, time, timezone
 
-from sqlalchemy import String, and_, column, func, or_, select, table
+from sqlalchemy import String, and_, column, or_, select, table
 from sqlalchemy.sql import functions as sqlf
 
 from lute.db import db
@@ -10,9 +10,14 @@ from lute.models.language import Language
 from lute.models.term import TermImage, TermTag, wordparents, wordtags
 from lute.parse.registry import supported_parser_types
 from lute.api.filters import range_conditions, text_condition
-
-# Separates values in concatenated lists; can't be typed in a term.
-_SEPARATOR = "\x1f"
+from lute.api.queries import (
+    concat_list,
+    count_rows,
+    paginate,
+    sort_clauses,
+    split_list,
+)
+from lute.api.schemas.common import text_direction
 
 # WoCreated isn't mapped by the Term model.  It holds UTC times.
 _words = table(
@@ -42,7 +47,7 @@ def _parent_lists():
     return (
         select(
             wordparents.c.WpWoID.label("term_id"),
-            func.group_concat(parent.c.WoText, _SEPARATOR).label("parents"),
+            concat_list(parent.c.WoText).label("parents"),
         )
         .select_from(
             wordparents.join(parent, parent.c.WoID == wordparents.c.WpParentWoID)
@@ -57,7 +62,7 @@ def _tag_lists():
     return (
         select(
             wordtags.c.WtWoID.label("term_id"),
-            func.group_concat(_tags.c.TgText, _SEPARATOR).label("tags"),
+            concat_list(_tags.c.TgText).label("tags"),
         )
         .select_from(wordtags.join(_tags, _tags.c.TgID == wordtags.c.WtTgID))
         .group_by(wordtags.c.WtWoID)
@@ -199,23 +204,13 @@ class TermListQuery:
 
     def order_by(self, sorts):
         "Order by clauses for the field:direction sorts, then id."
-        clauses = []
-        for s in sorts or ["createdAt:desc"]:
-            field, direction = s.split(":")
-            column_ = self.columns[field]
-            clauses.append(column_.desc() if direction == "desc" else column_.asc())
-        clauses.append(_words.c.WoID)
-        return clauses
+        return sort_clauses(self.columns, sorts or ["createdAt:desc"], _words.c.WoID)
 
     def filtered(self, args):
         "The sorted list, filtered."
         return self.base.where(and_(True, *self.conditions(args))).order_by(
             *self.order_by(args["sort"])
         )
-
-
-def _split(s):
-    return s.split(_SEPARATOR) if s else []
 
 
 def _created_at(s):
@@ -230,34 +225,27 @@ def row_to_item(row):
         "text": row.text,
         "language_id": row.language_id,
         "language_name": row.language_name,
-        "text_direction": "rtl" if row.right_to_left else "ltr",
-        "parents": sorted(_split(row.parents)),
+        "text_direction": text_direction(row),
+        "parents": sorted(split_list(row.parents)),
         "translation": row.translation or "",
         "pronunciation": row.pronunciation or "",
         "status": row.status,
-        "tags": sorted(_split(row.tags)),
+        "tags": sorted(split_list(row.tags)),
         "image_url": image_url(row.language_id, row.image),
         "created_at": _created_at(row.created),
         "sync_status": bool(row.sync_status),
     }
 
 
-def _count(query):
-    return db.session.scalar(select(sqlf.count()).select_from(query.subquery()))
-
-
 def term_page(args):
     "One page of the term list, and the counts."
     q = TermListQuery()
     filtered = q.filtered(args)
-    size = args["page_size"]
-    rows = db.session.execute(
-        filtered.limit(size).offset((args["page"] - 1) * size)
-    ).all()
+    rows = db.session.execute(paginate(filtered, args["page"], args["page_size"])).all()
     return {
         "data": [row_to_item(r) for r in rows],
-        "total_count": _count(q.base),
-        "filtered_count": _count(filtered.order_by(None)),
+        "total_count": count_rows(q.base),
+        "filtered_count": count_rows(filtered.order_by(None)),
     }
 
 

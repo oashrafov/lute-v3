@@ -155,7 +155,7 @@ def text_direction_field(**kwargs):
 
 
 def text_direction(language):
-    "Text direction of a Language model."
+    "Text direction of a Language, or of a query row with right_to_left."
     return "rtl" if language.right_to_left else "ltr"
 
 
