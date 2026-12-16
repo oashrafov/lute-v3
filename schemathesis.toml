@@ -54,3 +54,13 @@ checks.positive_data_acceptance.expected-statuses = ["2xx", "404", "409", "422"]
 [[operations]]
 include-name = "PATCH /settings"
 checks.positive_data_acceptance.expected-statuses = ["2xx", "404", "409", "422"]
+
+# Lute parses an Anki export's criteria and field mapping, so a
+# schema-valid text can be a 422.
+[[operations]]
+include-name = "POST /anki/specs"
+checks.positive_data_acceptance.expected-statuses = ["2xx", "404", "409", "422"]
+
+[[operations]]
+include-name = "PATCH /anki/specs/{specId}"
+checks.positive_data_acceptance.expected-statuses = ["2xx", "404", "409", "422"]

@@ -24,6 +24,7 @@ from lute.api.settings.routes import bp as settings_bp
 from lute.api.languages.routes import bp as languages_bp
 from lute.api.books.routes import bp as books_bp
 from lute.api.terms.routes import bp as terms_bp, images_bp
+from lute.api.anki.routes import bp as anki_bp
 
 # Version of the api contract.  Bump the major version on breaking changes.
 API_VERSION = "1.0.0"
@@ -92,7 +93,7 @@ def _nullable_ref(_converter, field, ret):
 
 def _blueprints():
     "The api resources, in documentation order."
-    return [settings_bp, languages_bp, books_bp, terms_bp, images_bp]
+    return [settings_bp, languages_bp, books_bp, terms_bp, images_bp, anki_bp]
 
 
 def _configure(app):
