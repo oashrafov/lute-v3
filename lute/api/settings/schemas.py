@@ -49,6 +49,20 @@ class AppInfoOut(OutSchema):
     is_docker = fields.Boolean()
 
 
+_JAPANESE_SCRIPTS = ["hiragana", "katakana", "alphabet"]
+
+
+def _path_field(**kwargs):
+    "A file system path."
+    return fields.String(
+        validate=[
+            validate.Length(max=1000),
+            validate.ContainsNoneOf(["\x00"], error="A path can't contain NUL."),
+        ],
+        **kwargs,
+    )
+
+
 class SettingsOut(OutSchema):
     "User settings."
 
@@ -59,9 +73,7 @@ class SettingsOut(OutSchema):
     term_popup_promote_parent_translation = fields.Boolean()
     term_popup_show_components = fields.Boolean()
     mecab_path = fields.String(allow_none=True)
-    japanese_script = fields.String(
-        validate=validate.OneOf(["hiragana", "katakana", "alphabet"])
-    )
+    japanese_script = fields.String(validate=validate.OneOf(_JAPANESE_SCRIPTS))
     is_backup_enabled = fields.Boolean()
     backup_directory = fields.String(allow_none=True)
     backup_last_date = fields.String(
@@ -74,6 +86,64 @@ class SettingsOut(OutSchema):
     should_backup_warn = fields.Boolean()
     backup_count = fields.Integer()
     should_auto_backup = fields.Boolean()
+    use_ankiconnect = fields.Boolean(
+        metadata={"description": "Terms can be exported to Anki with AnkiConnect."}
+    )
+    ankiconnect_url = fields.String()
+
+
+class SettingsUpdateIn(JsonInSchema):
+    "Changes to the user settings; absent fields are unchanged."
+
+    open_dictionary_popup_in_new_tab = fields.Boolean()
+    stop_audio_on_term_selection = fields.Boolean()
+    show_streak_on_home = fields.Boolean()
+    stats_calculation_sample_size = fields.Integer(
+        validate=validate.Range(min=1, max=500),
+        metadata={"description": "Pages sampled to calculate a book's stats."},
+    )
+    term_popup_promote_parent_translation = fields.Boolean()
+    term_popup_show_components = fields.Boolean()
+    mecab_path = _path_field(
+        allow_none=True,
+        metadata={"description": "Null or blank finds MeCab automatically."},
+    )
+    japanese_script = fields.String(validate=validate.OneOf(_JAPANESE_SCRIPTS))
+    is_backup_enabled = fields.Boolean()
+    backup_directory = _path_field(
+        allow_none=True,
+        metadata={
+            "description": "An existing directory, as an absolute path. "
+            "Required while backups are enabled; it can't change in Docker."
+        },
+    )
+    should_backup_warn = fields.Boolean()
+    backup_count = fields.Integer(validate=validate.Range(min=1))
+    should_auto_backup = fields.Boolean()
+    use_ankiconnect = fields.Boolean()
+    ankiconnect_url = fields.String(
+        validate=validate.URL(schemes={"http", "https"}, require_tld=False),
+        metadata={"description": 'e.g. "http://127.0.0.1:8765".'},
+    )
+
+
+class MecabPathIn(JsonInSchema):
+    "A MeCab path to try."
+
+    mecab_path = _path_field(
+        required=True,
+        allow_none=True,
+        metadata={"description": "Null or blank finds MeCab automatically."},
+    )
+
+
+class MecabTestOut(OutSchema):
+    "The result of parsing a sample sentence with MeCab."
+
+    ok = fields.Boolean()
+    message = fields.String(
+        metadata={"description": "The parsed sample, or why MeCab failed."}
+    )
 
 
 class HighlightColorOut(OutSchema):

@@ -3,6 +3,7 @@
 import os
 from flask import current_app, send_file
 from flask_smorest import abort
+from natto.api import MeCabError
 from sqlalchemy import select
 
 from lute import __version__
@@ -14,6 +15,8 @@ from lute.models.repositories import UserSettingRepository
 from lute.book.model import Repository as BookRepository
 from lute.db.demo import Service as DemoService
 from lute.backup.service import Service as BackupService, BackupException
+from lute.book.stats import Service as StatsService
+from lute.parse.mecab_parser import JapaneseParser
 from lute.settings.current import current_settings, refresh_global_settings
 from lute.settings.hotkey_data import categorized_hotkeys, hotkey_descriptions
 from lute.stats.service import get_reading_streak
@@ -23,6 +26,9 @@ from lute.api.settings.schemas import (
     AppStateOut,
     BackupListOut,
     BackupOut,
+    MecabPathIn,
+    MecabTestOut,
+    SettingsUpdateIn,
     SettingsOut,
     ShortcutOut,
     ShortcutsIn,
@@ -73,10 +79,8 @@ def _backup_settings():
     return UserSettingRepository(db.session).get_backup_settings()
 
 
-@bp.route("/settings/form", methods=["GET"])
-@bp.response(200, SettingsOut)
-def get_settings():
-    "User settings."
+def _settings():
+    "SettingsOut data."
     s = current_settings
     bs = _backup_settings()
     return {
@@ -97,7 +101,125 @@ def get_settings():
         "should_backup_warn": bs.backup_warn,
         "backup_count": bs.backup_count,
         "should_auto_backup": bs.backup_auto,
+        "use_ankiconnect": s["use_ankiconnect"],
+        "ankiconnect_url": s.get("ankiconnect_url") or "",
     }
+
+
+# The UserSetting key of each SettingsUpdateIn field.
+_SETTING_KEYS = {
+    "open_dictionary_popup_in_new_tab": "open_popup_in_new_tab",
+    "stop_audio_on_term_selection": "stop_audio_on_term_form_open",
+    "show_streak_on_home": "show_streak_on_home",
+    "stats_calculation_sample_size": "stats_calc_sample_size",
+    "term_popup_promote_parent_translation": "term_popup_promote_parent_translation",
+    "term_popup_show_components": "term_popup_show_components",
+    "mecab_path": "mecab_path",
+    "japanese_script": "japanese_reading",
+    "is_backup_enabled": "backup_enabled",
+    "backup_directory": "backup_dir",
+    "should_backup_warn": "backup_warn",
+    "backup_count": "backup_count",
+    "should_auto_backup": "backup_auto",
+    "use_ankiconnect": "use_ankiconnect",
+    "ankiconnect_url": "ankiconnect_url",
+}
+
+
+def _stored(value):
+    "A setting value as UserSettings store it."
+    if isinstance(value, bool):
+        return "1" if value else "0"
+    if value is None:
+        return ""
+    return str(value).strip()
+
+
+def _backup_directory_error(backup_dir):
+    "Why the backup directory can't be used, or None."
+    if backup_dir == "":
+        return "The backup directory is required while backups are enabled."
+    if not os.path.isabs(backup_dir):
+        return f'Use an absolute path, e.g. "{os.path.abspath(backup_dir)}".'
+    if not os.path.isdir(backup_dir):
+        return f"{backup_dir} isn't an existing directory."
+    return None
+
+
+def _backup_errors(args):
+    "Errors of the backup settings in a SettingsUpdateIn."
+    bs = _backup_settings()
+    current_dir = bs.backup_dir or ""
+    backup_dir = _stored(args.get("backup_directory", current_dir))
+    if current_app.env_config.is_docker and backup_dir != current_dir:
+        return ["The backup directory is mounted by Docker and can't change here."]
+    enabled = args.get("is_backup_enabled", bs.backup_enabled)
+    checked = "is_backup_enabled" in args or "backup_directory" in args
+    error = _backup_directory_error(backup_dir) if enabled and checked else None
+    return [error] if error else []
+
+
+@bp.route("/settings", methods=["GET"])
+@bp.response(200, SettingsOut)
+def get_settings():
+    "User settings."
+    return _settings()
+
+
+@bp.route("/settings", methods=["PATCH"])
+@bp.arguments(SettingsUpdateIn, required=False)
+@bp.response(200, SettingsOut)
+def update_settings(args):
+    "Change user settings. Returns every setting."
+    errors = _backup_errors(args)
+    if errors:
+        abort(422, errors={"json": {"backupDirectory": errors}})
+
+    repo = UserSettingRepository(db.session)
+    old_sample_size = repo.get_value("stats_calc_sample_size")
+    for field, value in args.items():
+        repo.set_value(_SETTING_KEYS[field], _stored(value))
+    db.session.commit()
+    refresh_global_settings(db.session)
+
+    if "stats_calculation_sample_size" in args:
+        if _stored(args["stats_calculation_sample_size"]) != str(old_sample_size):
+            # The stats are calculated from that many pages.
+            StatsService(db.session).mark_all_stale()
+    return _settings()
+
+
+_MECAB_SAMPLE = "私は元気です"
+
+
+def _parse_sample_with_mecab(mecab_path):
+    "Tokens of the sample, parsed by MeCab at the path (blank: found by natto)."
+    # Natto loads MeCab from MECAB_PATH, or looks for it if that isn't set.
+    old_path = os.environ.get("MECAB_PATH")
+    try:
+        if mecab_path:
+            os.environ["MECAB_PATH"] = mecab_path
+        else:
+            os.environ.pop("MECAB_PATH", None)
+        tokens = JapaneseParser().get_parsed_tokens(_MECAB_SAMPLE, Language())
+    finally:
+        if old_path is None:
+            os.environ.pop("MECAB_PATH", None)
+        else:
+            os.environ["MECAB_PATH"] = old_path
+    return [t.token for t in tokens if t.token != "¶"]
+
+
+@bp.route("/settings/mecab/test", methods=["POST"])
+@bp.arguments(MecabPathIn)
+@bp.response(200, MecabTestOut)
+def try_mecab(args):
+    "Parse a Japanese sentence with MeCab at a path, without saving the path."
+    try:
+        tokens = _parse_sample_with_mecab(_stored(args["mecab_path"]))
+    except MeCabError as e:
+        return {"ok": False, "message": str(e)}
+    return {"ok": True, "message": f"{_MECAB_SAMPLE} parsed to [{', '.join(tokens)}]"}
 
 
 def _status_highlight(status, light, dark, typ="bg"):

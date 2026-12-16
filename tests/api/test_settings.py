@@ -3,10 +3,13 @@ App state, settings and maintenance endpoints.
 """
 
 import gzip
+import os
 import pytest
+from flask import current_app
 
 from lute.db import db
-from lute.models.repositories import SystemSettingRepository
+from lute.models.book import BookStats
+from lute.models.repositories import SystemSettingRepository, UserSettingRepository
 from tests.utils import make_book
 from tests.api.utils import assert_problem, problem_fields
 
@@ -65,12 +68,178 @@ def test_app_info(client):
 
 def test_settings(client):
     "Settings have the documented types."
-    body = client.get("/api/settings/form").json
+    body = client.get("/api/settings").json
     assert isinstance(body["openDictionaryPopupInNewTab"], bool)
     assert body["showStreakOnHome"] is False
     assert isinstance(body["statsCalculationSampleSize"], int)
     assert body["japaneseScript"] in ("hiragana", "katakana", "alphabet")
     assert isinstance(body["backupCount"], int)
+    assert body["useAnkiconnect"] is False
+    assert body["ankiconnectUrl"] == "http://127.0.0.1:8765"
+
+
+def _patch_settings(client, **fields):
+    "PATCH the settings, return the response."
+    return client.patch("/api/settings", json=fields)
+
+
+def test_update_settings(client, app_context, tmp_path):
+    "The given settings change and are saved; the others are unchanged."
+    before = client.get("/api/settings").json
+    changes = {
+        "openDictionaryPopupInNewTab": not before["openDictionaryPopupInNewTab"],
+        "stopAudioOnTermSelection": not before["stopAudioOnTermSelection"],
+        "showStreakOnHome": True,
+        "statsCalculationSampleSize": 9,
+        "termPopupPromoteParentTranslation": False,
+        "termPopupShowComponents": False,
+        "japaneseScript": "katakana",
+        "isBackupEnabled": True,
+        "backupDirectory": str(tmp_path),
+        "shouldBackupWarn": False,
+        "backupCount": 3,
+        "shouldAutoBackup": False,
+        "useAnkiconnect": True,
+        "ankiconnectUrl": "http://localhost:8765",
+    }
+    response = _patch_settings(client, **changes)
+    assert response.status_code == 200, response.json
+    expected = {**before, **changes}
+    assert {k: response.json[k] for k in expected} == expected
+    assert client.get("/api/settings").json == response.json
+
+    repo = UserSettingRepository(db.session)
+    assert repo.get_value("open_popup_in_new_tab") in ("0", "1")
+    assert repo.get_value("backup_dir") == str(tmp_path)
+    assert repo.get_backup_settings().backup_count == 3
+
+
+def test_update_settings_with_no_changes(client):
+    "An empty body changes nothing."
+    before = client.get("/api/settings").json
+    response = client.patch("/api/settings")
+    assert response.status_code == 200, response.json
+    assert response.json == before
+
+
+def test_mecab_path_can_be_cleared(client):
+    "Null or blank finds MeCab automatically."
+    response = _patch_settings(client, mecabPath="  ")
+    assert response.status_code == 200, response.json
+    assert response.json["mecabPath"] is None
+    assert _patch_settings(client, mecabPath=None).json["mecabPath"] is None
+
+
+@pytest.mark.parametrize(
+    "fields,field",
+    [
+        ({"statsCalculationSampleSize": 0}, "statsCalculationSampleSize"),
+        ({"statsCalculationSampleSize": 501}, "statsCalculationSampleSize"),
+        ({"backupCount": 0}, "backupCount"),
+        ({"japaneseScript": "kanji"}, "japaneseScript"),
+        ({"showStreakOnHome": 1}, "showStreakOnHome"),
+        ({"ankiconnectUrl": ""}, "ankiconnectUrl"),
+        ({"ankiconnectUrl": "ftp://localhost:8765"}, "ankiconnectUrl"),
+        ({"mecabPath": "a\x00b"}, "mecabPath"),
+        ({"backupDirectory": "/tmp/\x00"}, "backupDirectory"),
+        ({"theme": "dark"}, "theme"),
+    ],
+)
+def test_update_settings_validation(client, fields, field):
+    "Invalid fields are 422s naming the field."
+    response = client.patch("/api/settings", json=fields)
+    assert_problem(response, 422)
+    assert ("json", field) in problem_fields(response)
+
+
+@pytest.mark.parametrize("backup_dir", ["", "relative/dir", "/no/such/dir", "FILE"])
+def test_backup_directory_must_be_an_existing_absolute_dir(
+    client, tmp_path, backup_dir
+):
+    "While backups are enabled; nothing is saved on an error."
+    if backup_dir == "FILE":
+        backup_dir = str(tmp_path / "a_file")
+        with open(backup_dir, "w", encoding="utf-8") as f:
+            f.write("x")
+    before = client.get("/api/settings").json
+    response = _patch_settings(
+        client, isBackupEnabled=True, backupDirectory=backup_dir, backupCount=2
+    )
+    assert_problem(response, 422)
+    assert problem_fields(response) == {("json", "backupDirectory")}
+    assert client.get("/api/settings").json == before
+
+
+def test_backup_directory_is_not_checked_while_backups_are_disabled(client):
+    "Any directory can be saved, to be checked when backups are enabled."
+    response = _patch_settings(client, isBackupEnabled=False, backupDirectory="")
+    assert response.status_code == 200, response.json
+    assert response.json["backupDirectory"] is None
+    assert_problem(_patch_settings(client, isBackupEnabled=True), 422)
+
+
+def test_backup_directory_cannot_change_in_docker(client, app_context, tmp_path):
+    "Docker mounts the backup directory."
+    current_dir = client.get("/api/settings").json["backupDirectory"]
+    current_app.env_config.is_docker = True
+    try:
+        response = _patch_settings(client, backupDirectory=str(tmp_path))
+        assert_problem(response, 422)
+        assert problem_fields(response) == {("json", "backupDirectory")}
+        response = _patch_settings(client, backupDirectory=current_dir, backupCount=4)
+        assert response.status_code == 200, response.json
+    finally:
+        current_app.env_config.is_docker = False
+
+
+@pytest.mark.usefixtures("empty_db")
+def test_changing_the_stats_sample_size_refreshes_book_stats(client, spanish):
+    "Saved book stats are recalculated from the new number of pages."
+    book = make_book("Hola", "Hola gato.", spanish)
+    db.session.add(book)
+    db.session.commit()
+    client.get(f"/api/books/{book.id}/stats")
+    size = client.get("/api/settings").json["statsCalculationSampleSize"]
+
+    _patch_settings(client, statsCalculationSampleSize=size)
+    assert db.session.query(BookStats).count() == 1
+    _patch_settings(client, statsCalculationSampleSize=size + 1)
+    assert db.session.query(BookStats).count() == 0
+
+
+@pytest.mark.skipif(
+    os.environ.get("MECAB_PATH") is None, reason="MECAB_PATH is not set"
+)
+def test_mecab_test_parses_the_sample(client):
+    "MeCab at the path parses a Japanese sentence; the path isn't saved."
+    before = client.get("/api/settings").json["mecabPath"]
+    response = client.post(
+        "/api/settings/mecab/test", json={"mecabPath": os.environ["MECAB_PATH"]}
+    )
+    assert response.status_code == 200, response.json
+    assert response.json["ok"] is True
+    assert "元気" in response.json["message"]
+    assert client.get("/api/settings").json["mecabPath"] == before
+
+
+def test_mecab_test_with_a_bad_path(client):
+    "The error says why; the environment is unchanged."
+    old_path = os.environ.get("MECAB_PATH")
+    response = client.post(
+        "/api/settings/mecab/test", json={"mecabPath": "/no/such/libmecab.so"}
+    )
+    assert response.status_code == 200, response.json
+    assert response.json["ok"] is False
+    assert "/no/such/libmecab.so" in response.json["message"]
+    assert os.environ.get("MECAB_PATH") == old_path
+
+
+@pytest.mark.parametrize("body", [{}, {"mecabPath": "a\x00b"}])
+def test_mecab_test_validation(client, body):
+    "The path is required (null is allowed) and can't contain NUL."
+    response = client.post("/api/settings/mecab/test", json=body)
+    assert_problem(response, 422)
+    assert problem_fields(response) == {("json", "mecabPath")}
 
 
 def test_theme(client):
