@@ -170,12 +170,26 @@ def test_backup_directory_must_be_an_existing_absolute_dir(
     assert client.get("/api/settings").json == before
 
 
-def test_backup_directory_is_not_checked_while_backups_are_disabled(client):
-    "Any directory can be saved, to be checked when backups are enabled."
+def test_backup_directory_can_be_blank_while_backups_are_disabled(client):
+    "Backups can't be enabled until it is set; a given directory must exist."
     response = _patch_settings(client, isBackupEnabled=False, backupDirectory="")
     assert response.status_code == 200, response.json
     assert response.json["backupDirectory"] is None
     assert_problem(_patch_settings(client, isBackupEnabled=True), 422)
+
+    response = _patch_settings(client, backupDirectory="/no/such/dir")
+    assert_problem(response, 422)
+    assert problem_fields(response) == {("json", "backupDirectory")}
+
+
+def test_backups_of_a_removed_directory(client, app_context, tmp_path):
+    "A backup directory that is gone has no backups."
+    backup_dir = tmp_path / "backups"
+    backup_dir.mkdir()
+    response = _patch_settings(client, backupDirectory=str(backup_dir))
+    assert response.status_code == 200, response.json
+    backup_dir.rmdir()
+    assert client.get("/api/backups").json["backups"] == []
 
 
 def test_backup_directory_cannot_change_in_docker(client, app_context, tmp_path):

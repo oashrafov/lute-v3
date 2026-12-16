@@ -138,7 +138,7 @@ def _stored(value):
 def _backup_directory_error(backup_dir):
     "Why the backup directory can't be used, or None."
     if backup_dir == "":
-        return "The backup directory is required while backups are enabled."
+        return "Backups need a backup directory."
     if not os.path.isabs(backup_dir):
         return f'Use an absolute path, e.g. "{os.path.abspath(backup_dir)}".'
     if not os.path.isdir(backup_dir):
@@ -154,8 +154,12 @@ def _backup_errors(args):
     if current_app.env_config.is_docker and backup_dir != current_dir:
         return ["The backup directory is mounted by Docker and can't change here."]
     enabled = args.get("is_backup_enabled", bs.backup_enabled)
-    checked = "is_backup_enabled" in args or "backup_directory" in args
-    error = _backup_directory_error(backup_dir) if enabled and checked else None
+    # A given directory must exist; it can be blank while backups are disabled.
+    touched = "is_backup_enabled" in args or "backup_directory" in args
+    given = "backup_directory" in args and backup_dir != ""
+    error = (
+        _backup_directory_error(backup_dir) if given or (enabled and touched) else None
+    )
     return [error] if error else []
 
 
@@ -310,7 +314,8 @@ def _list_backups(backup_dir):
         return []
     try:
         backups = BackupService(db.session).list_backups(backup_dir)
-    except FileNotFoundError:
+    except OSError:
+        # e.g. the directory was removed.
         return []
     backups.sort(reverse=True)
     return backups
