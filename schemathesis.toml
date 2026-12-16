@@ -37,6 +37,18 @@ checks.positive_data_acceptance.expected-statuses = ["2xx", "404", "409", "422"]
 include-name = "GET /books/{bookId}/audio"
 phases.stateful.enabled = false
 
+# A language needs active dictionaries for terms and for sentences, a
+# parser available on this system, and settings that parser can use
+# (e.g. word characters that make a regular expression), so a
+# schema-valid body can be a 422.
+[[operations]]
+include-name = "POST /languages"
+checks.positive_data_acceptance.expected-statuses = ["2xx", "404", "409", "422"]
+
+[[operations]]
+include-name = "PATCH /languages/{languageId}"
+checks.positive_data_acceptance.expected-statuses = ["2xx", "404", "409", "422"]
+
 # A given backup directory must exist on the server, so a
 # schema-valid path can be a 422.
 [[operations]]
