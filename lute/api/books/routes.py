@@ -338,6 +338,9 @@ def mark_page_read(args, book_id, page_num):
     ReadService(db.session).mark_page_read(
         book_id, page_num, args["mark_rest_as_known"]
     )
+    if args["mark_rest_as_known"]:
+        # The new known terms change the stats of the language's books.
+        StatsService(db.session).mark_language_stale(book.language_id)
 
 
 ## Import

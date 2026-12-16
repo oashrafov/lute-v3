@@ -446,6 +446,25 @@ def test_stats(client, spanish):
     assert item["unknownPercent"] == 67
 
 
+def _stats_counts(client, book_id):
+    "Term counts by status, from the book's stats."
+    response = client.get(f"/api/books/{book_id}/stats")
+    assert response.status_code == 200, response.json
+    return {s["status"]: s["wordCount"] for s in response.json if s["wordCount"]}
+
+
+@pytest.mark.usefixtures("empty_db")
+def test_marking_the_rest_known_refreshes_the_language_stats(client, spanish):
+    "Other books of the language count the new known terms."
+    book_id = _book_id(client, spanish, text="Hola gato.")
+    other_id = _book_id(client, spanish, text="Hola perro.")
+    assert _stats_counts(client, other_id) == {0: 2}
+
+    url = f"/api/books/{book_id}/pages/1/read"
+    client.post(url, json={"markRestAsKnown": True})
+    assert _stats_counts(client, other_id) == {0: 1, 99: 1}
+
+
 ## Import
 
 

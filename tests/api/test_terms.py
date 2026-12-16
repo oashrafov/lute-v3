@@ -9,7 +9,8 @@ import pytest
 from flask import current_app
 
 from lute.db import db
-from tests.utils import add_terms
+from lute.models.book import BookStats
+from tests.utils import add_terms, make_book
 from tests.api.utils import assert_problem, problem_fields
 
 
@@ -211,6 +212,57 @@ def test_bulk_update(client, spanish):
     )
     assert_problem(response, 404)
     assert client.get(f"/api/terms/{ids[0]}").json["status"] == 99
+
+
+## Book stats
+
+
+def _book_id(language, text):
+    book = make_book("A book", text, language)
+    db.session.add(book)
+    db.session.commit()
+    return book.id
+
+
+def _stats_counts(client, book_id):
+    "Term counts by status, from the book's stats."
+    response = client.get(f"/api/books/{book_id}/stats")
+    assert response.status_code == 200, response.json
+    return {s["status"]: s["wordCount"] for s in response.json if s["wordCount"]}
+
+
+@pytest.mark.usefixtures("empty_db")
+def test_term_changes_refresh_the_book_stats(client, spanish):
+    "Saved stats are recalculated after a term of the language changes."
+    book_id = _book_id(spanish, "Hola gato.")
+    assert _stats_counts(client, book_id) == {0: 2}
+
+    term_id = _term_id(client, spanish, "gato", status=1)
+    assert _stats_counts(client, book_id) == {0: 1, 1: 1}
+
+    client.patch(f"/api/terms/{term_id}", json={"status": 5})
+    assert _stats_counts(client, book_id) == {0: 1, 5: 1}
+
+    client.post(
+        "/api/terms/bulk-update", json={"ids": [term_id], "changes": {"status": 99}}
+    )
+    assert _stats_counts(client, book_id) == {0: 1, 99: 1}
+
+    client.delete(f"/api/terms/{term_id}")
+    assert _stats_counts(client, book_id) == {0: 2}
+
+
+@pytest.mark.usefixtures("empty_db")
+def test_term_changes_keep_other_languages_stats(client, spanish, english):
+    "Only the stats of the term's language are recalculated."
+    spanish_book = _book_id(spanish, "Hola gato.")
+    english_book = _book_id(english, "Hi cat.")
+    _stats_counts(client, spanish_book)
+    _stats_counts(client, english_book)
+
+    _term_id(client, spanish, "gato", status=1)
+    saved = {s.BkID for s in db.session.query(BookStats).all()}
+    assert saved == {english_book}
 
 
 @pytest.mark.usefixtures("empty_db")

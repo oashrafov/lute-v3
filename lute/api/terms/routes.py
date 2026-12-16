@@ -9,6 +9,7 @@ from flask import Response, current_app, jsonify, send_from_directory
 from flask_smorest import abort
 
 from lute.db import db
+from lute.book.stats import Service as StatsService
 from lute.models.term import Term as DBTerm, TermTextChangedException
 from lute.read.service import Service as ReadService
 from lute.term.model import Repository, ReferencesRepository
@@ -107,10 +108,18 @@ def _set_fields(term, fields):
         term.current_image = fields["image"]
 
 
+def _mark_stats_stale(language_ids):
+    "Book stats count terms by status, so a term change makes them stale."
+    svc = StatsService(db.session)
+    for language_id in set(language_ids):
+        svc.mark_language_stale(language_id)
+
+
 def _save(repo, term):
-    "Save the term, return it reloaded."
+    "Save the term and mark its language's book stats stale, return it reloaded."
     dbterm = repo.add(term)
     repo.commit()
+    _mark_stats_stale([term.language_id])
     return _load_or_404(repo, dbterm.id)
 
 
@@ -203,8 +212,10 @@ def update_term(fields, term_id):
 def delete_term(term_id):
     "Delete a term."
     repo = Repository(db.session)
-    repo.delete(_load_or_404(repo, term_id))
+    term = _load_or_404(repo, term_id)
+    repo.delete(term)
     repo.commit()
+    _mark_stats_stale([term.language_id])
 
 
 @bp.route("/bulk-update", methods=["POST"])
@@ -219,6 +230,7 @@ def bulk_update(args):
         term.status = args["changes"]["status"]
         repo.add(term)
     repo.commit()
+    _mark_stats_stale([term.language_id for term in terms])
 
 
 @bp.route("/<id:termId>/popup", methods=["GET"])

@@ -3,7 +3,7 @@ Book statistics.
 """
 
 import json
-from sqlalchemy import select, text
+from sqlalchemy import delete, select, text
 from lute.read.render.service import Service as RenderService
 from lute.models.book import Book, BookStats
 from lute.models.repositories import UserSettingRepository
@@ -96,6 +96,17 @@ class Service:
         "Mark a book's stats as stale to force refresh."
         bk_id = book.id
         self.session.query(BookStats).filter_by(BkID=bk_id).delete()
+        self.session.commit()
+
+    def mark_language_stale(self, language_id):
+        "Mark the stats of all the language's books as stale."
+        book_ids = select(Book.id).where(Book.language_id == language_id)
+        self.session.execute(delete(BookStats).where(BookStats.BkID.in_(book_ids)))
+        self.session.commit()
+
+    def mark_all_stale(self):
+        "Mark the stats of all books as stale."
+        self.session.execute(delete(BookStats))
         self.session.commit()
 
     def get_stats(self, book):
