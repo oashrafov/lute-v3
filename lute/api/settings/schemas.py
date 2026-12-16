@@ -1,6 +1,6 @@
 "Schemas for app state, settings and maintenance."
 
-from marshmallow import fields, validate
+from marshmallow import Schema, fields, validate
 
 from lute.api.schemas.common import (
     JsonInSchema,
@@ -9,6 +9,7 @@ from lute.api.schemas.common import (
     count_field,
     status_field,
 )
+from lute.settings.hotkey_data import hotkey_descriptions
 
 
 class LanguageChoiceOut(OutSchema):
@@ -193,12 +194,27 @@ class ShortcutOut(OutSchema):
     description = fields.String()
 
 
+# Shortcut id to its key combination.  A plain Schema, so the ids
+# aren't camelCased, and it rejects unknown ids, so the spec lists the
+# ids a client can send.
+ShortcutKeysIn = Schema.from_dict(
+    {
+        hotkey: fields.String(
+            allow_none=True,
+            validate=validate.Length(max=100),
+            metadata={"description": description},
+        )
+        for hotkey, description in hotkey_descriptions().items()
+    },
+    name="ShortcutKeysIn",
+)
+
+
 class ShortcutsIn(JsonInSchema):
     "New key combinations for some shortcuts."
 
-    keys = fields.Dict(
-        keys=fields.String(),
-        values=fields.String(allow_none=True, validate=validate.Length(max=100)),
+    keys = fields.Nested(
+        ShortcutKeysIn,
         required=True,
         metadata={
             "description": (

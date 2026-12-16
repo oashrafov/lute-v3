@@ -295,12 +295,8 @@ def get_shortcuts():
 @bp.response(200, ShortcutOut(many=True))
 def update_shortcuts(args):
     "Set the key combinations of shortcuts. Returns every shortcut."
-    keys = args["keys"]
-    unknown = sorted(set(keys) - set(hotkey_descriptions()))
-    if unknown:
-        abort(422, errors={"json": {"keys": [f"Unknown shortcuts: {unknown}."]}})
     repo = UserSettingRepository(db.session)
-    for hotkey, key in keys.items():
+    for hotkey, key in args["keys"].items():
         # The old UI stores an unset shortcut as "".
         repo.set_value(hotkey, (key or "").strip())
     db.session.commit()

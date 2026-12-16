@@ -315,7 +315,7 @@ def test_update_shortcuts_unknown_id(client):
         json={"keys": {"hotkey_NextWord": "KeyX", "hotkey_Nope": "KeyY"}},
     )
     assert_problem(response, 422)
-    assert problem_fields(response) == {("json", "keys")}
+    assert problem_fields(response) == {("json", "keys.hotkey_Nope")}
     assert _keys(client) == before
 
 
