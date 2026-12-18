@@ -1,5 +1,6 @@
 "Term schemas."
 
+from flask_smorest.fields import Upload
 from marshmallow import fields, validate
 
 from lute.api.filters import TEXT_MODES
@@ -10,6 +11,7 @@ from lute.api.schemas.common import (
     JsonInSchema,
     LocalDateTime,
     OutSchema,
+    count_field,
     id_field,
     page_of,
     status_field,
@@ -201,6 +203,40 @@ class BulkUpdateIn(JsonInSchema):
 
     ids = fields.List(id_field(), required=True, validate=validate.Length(min=1))
     changes = fields.Nested(StatusChangeIn, required=True)
+
+
+## Import
+
+
+class TermImportIn(InSchema):
+    "A csv file of terms to import, and what to do with them."
+
+    file = Upload(
+        required=True,
+        metadata={
+            "description": "UTF-8 csv with a header row.  Columns: language and "
+            "term (required); translation, parent, status, tags, pronunciation, "
+            "link_status and added (optional)."
+        },
+    )
+    create_terms = fields.Boolean(
+        load_default=True, metadata={"description": "Create the new terms."}
+    )
+    update_terms = fields.Boolean(
+        load_default=False, metadata={"description": "Update the existing terms."}
+    )
+    new_as_unknown = fields.Boolean(
+        load_default=False,
+        metadata={"description": "Give the new terms status 0 (unknown)."},
+    )
+
+
+class TermImportResultOut(OutSchema):
+    "Number of terms created, updated and skipped by an import."
+
+    created = count_field()
+    updated = count_field()
+    skipped = count_field()
 
 
 ## Lookups

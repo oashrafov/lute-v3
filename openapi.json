@@ -2461,6 +2461,42 @@
         ]
       }
     },
+    "/terms/import": {
+      "post": {
+        "responses": {
+          "422": {
+            "$ref": "#/components/responses/UNPROCESSABLE_ENTITY"
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TermImportResult"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/DEFAULT_ERROR"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/TermImport"
+              }
+            }
+          }
+        },
+        "summary": "Create or update terms from a csv file, in the format that export writes.",
+        "tags": [
+          "Terms"
+        ]
+      }
+    },
     "/userimages/{languageId}/{filename}": {
       "get": {
         "responses": {
@@ -5000,6 +5036,60 @@
           "id",
           "termCount",
           "text"
+        ]
+      },
+      "TermImport": {
+        "type": "object",
+        "properties": {
+          "file": {
+            "description": "UTF-8 csv with a header row.  Columns: language and term (required); translation, parent, status, tags, pronunciation, link_status and added (optional).",
+            "type": "string",
+            "format": "binary"
+          },
+          "createTerms": {
+            "type": "boolean",
+            "default": true,
+            "description": "Create the new terms."
+          },
+          "updateTerms": {
+            "type": "boolean",
+            "default": false,
+            "description": "Update the existing terms."
+          },
+          "newAsUnknown": {
+            "type": "boolean",
+            "default": false,
+            "description": "Give the new terms status 0 (unknown)."
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "additionalProperties": false
+      },
+      "TermImportResult": {
+        "type": "object",
+        "properties": {
+          "created": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9223372036854775807
+          },
+          "updated": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9223372036854775807
+          },
+          "skipped": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9223372036854775807
+          }
+        },
+        "required": [
+          "created",
+          "skipped",
+          "updated"
         ]
       },
       "AnkiSpec": {

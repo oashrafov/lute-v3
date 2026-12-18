@@ -5,6 +5,7 @@ Term endpoints.
 import csv
 import io
 import os
+from io import BytesIO
 import pytest
 from flask import current_app
 
@@ -535,6 +536,119 @@ def test_export(client, vocab):
 
     filtered = client.get("/api/v1/terms/export?q=dog").get_data(as_text=True)
     assert [r[0] for r in csv.reader(io.StringIO(filtered))] == ["term", "perro"]
+
+
+## Import
+
+
+def _import(client, content, **flags):
+    data = {"file": (BytesIO(content.encode("utf-8")), "terms.csv")}
+    data.update(flags)
+    return client.post(
+        "/api/v1/terms/import", data=data, content_type="multipart/form-data"
+    )
+
+
+def _get_by_text(client, language, text):
+    query = f"languageId={language.id}&text={text}"
+    return client.get(f"/api/v1/terms/lookup?{query}").json
+
+
+_CSV_HEADER = "language,term,translation,parent,status,tags\n"
+
+
+@pytest.mark.usefixtures("empty_db")
+def test_import_terms(client, english):
+    "New terms and their parents are created; the counts are returned."
+    content = _CSV_HEADER + "English,cats,gatos,cat,2,noun\nEnglish,cat,gato,,3,\n"
+    response = _import(client, content)
+    assert response.status_code == 200
+    assert response.json == {"created": 2, "updated": 0, "skipped": 0}
+    cats = _get_by_text(client, english, "cats")
+    assert (cats["translation"], cats["status"]) == ("gatos", 2)
+    assert (cats["parents"], cats["tags"]) == (["cat"], ["noun"])
+    cat = _get_by_text(client, english, "cat")
+    assert (cat["translation"], cat["status"]) == ("gato", 3)
+
+
+@pytest.mark.usefixtures("empty_db")
+def test_import_new_terms_as_unknown(client, english):
+    "Status 0."
+    response = _import(client, _CSV_HEADER + "English,cat,,,3,\n", newAsUnknown="true")
+    assert response.json["created"] == 1
+    assert _get_by_text(client, english, "cat")["status"] == 0
+
+
+@pytest.mark.usefixtures("empty_db")
+def test_import_updates_existing_terms_only_if_asked(client, english):
+    "Existing terms are skipped, unless updateTerms."
+    _term_id(client, english, "cat", translation="old")
+    content = _CSV_HEADER + "English,cat,new,,,\nEnglish,dog,perro,,,\n"
+
+    response = _import(client, content)
+    assert response.json == {"created": 1, "updated": 0, "skipped": 1}
+    assert _get_by_text(client, english, "cat")["translation"] == "old"
+
+    response = _import(client, content, createTerms="false", updateTerms="true")
+    assert response.json == {"created": 0, "updated": 2, "skipped": 0}
+    assert _get_by_text(client, english, "cat")["translation"] == "new"
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        _CSV_HEADER + "Klingon,cat,,,,\n",
+        "language,term,colour\nEnglish,cat,red\n",
+        "",
+        _CSV_HEADER,
+        _CSV_HEADER + "English,cat,,,9,\n",
+        "language,term\nEnglish,cat,extra\n",
+    ],
+)
+@pytest.mark.usefixtures("empty_db")
+def test_import_bad_file_is_422(client, content):
+    "The file's problem is the file field's error; nothing is imported."
+    response = _import(client, content)
+    assert_problem(response, 422)
+    assert ("form", "file") in problem_fields(response)
+    assert _list(client)["totalCount"] == 0
+
+
+@pytest.mark.usefixtures("empty_db")
+def test_import_non_utf8_file_is_422(client):
+    "The file must be UTF-8."
+    data = {"file": (BytesIO("language,term\nEnglish,café\n".encode("latin-1")), "a")}
+    response = client.post(
+        "/api/v1/terms/import", data=data, content_type="multipart/form-data"
+    )
+    assert_problem(response, 422)
+    assert ("form", "file") in problem_fields(response)
+
+
+@pytest.mark.usefixtures("empty_db")
+def test_import_needs_create_or_update(client):
+    "Doing neither is a 422."
+    response = _import(client, _CSV_HEADER + "English,cat,,,,\n", createTerms="false")
+    assert_problem(response, 422)
+    assert ("form", "createTerms") in problem_fields(response)
+
+
+def test_import_needs_a_file(client):
+    "The file is required."
+    response = client.post(
+        "/api/v1/terms/import", data={}, content_type="multipart/form-data"
+    )
+    assert_problem(response, 422)
+    assert ("form", "file") in problem_fields(response)
+
+
+@pytest.mark.usefixtures("empty_db")
+def test_import_refreshes_the_book_stats(client, english):
+    "Imported terms change the books' status counts."
+    book_id = _book_id(english, "The cat.")
+    assert _stats_counts(client, book_id) == {0: 2}
+    _import(client, _CSV_HEADER + "English,cat,,,W,\n")
+    assert _stats_counts(client, book_id) == {0: 1, 99: 1}
 
 
 ## Tags

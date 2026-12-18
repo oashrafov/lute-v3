@@ -3,6 +3,7 @@
 import csv
 import io
 import os
+import tempfile
 from collections import defaultdict
 
 from flask import Response, current_app, jsonify, send_from_directory
@@ -13,6 +14,7 @@ from lute.book.stats import Service as StatsService
 from lute.models.term import Term as DBTerm, TermTextChangedException
 from lute.read.service import Service as ReadService
 from lute.term.model import Repository, ReferencesRepository
+from lute.termimport.service import Service as ImportService, BadImportFileError
 from lute.api.blueprint import api_blueprint
 from lute.api.languages.routes import get_language_or_404
 from lute.api.terms.queries import image_url, term_page, term_rows, term_tags
@@ -21,6 +23,8 @@ from lute.api.terms.schemas import (
     ReferencesOut,
     TermCreateIn,
     TermFilterArgsIn,
+    TermImportIn,
+    TermImportResultOut,
     TermListArgsIn,
     TermLookupArgsIn,
     TermMatchOut,
@@ -333,7 +337,7 @@ def search_terms(args):
     ]
 
 
-## Tags and export
+## Tags, export and import
 
 
 @bp.route("/tags", methods=["GET"])
@@ -390,6 +394,32 @@ def export_terms(args):
         mimetype="text/csv",
         headers={"Content-Disposition": "attachment; filename=Terms.csv"},
     )
+
+
+@bp.route("/import", methods=["POST"])
+@bp.arguments(TermImportIn, location="multipart")
+@bp.response(200, TermImportResultOut)
+def import_terms(form):
+    "Create or update terms from a csv file, in the format that export writes."
+    if not form["create_terms"] and not form["update_terms"]:
+        message = "Create new terms, update existing terms, or both."
+        abort(422, errors={"multipart": {"createTerms": [message]}})
+    temppath = current_app.env_config.temppath
+    os.makedirs(temppath, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=temppath, suffix=".csv", delete=False) as f:
+        form["file"].save(f)
+    try:
+        counts = ImportService(db.session).import_file(
+            f.name, form["create_terms"], form["update_terms"], form["new_as_unknown"]
+        )
+    except (BadImportFileError, csv.Error) as e:
+        abort(422, errors={"multipart": {"file": [str(e)]}})
+    except UnicodeDecodeError:
+        abort(422, errors={"multipart": {"file": ["Not a UTF-8 file."]}})
+    finally:
+        os.remove(f.name)
+    StatsService(db.session).mark_all_stale()
+    return counts
 
 
 ## Images
