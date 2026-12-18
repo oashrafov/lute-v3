@@ -7,6 +7,7 @@ import pytest
 import requests
 
 from lute.db import db
+from lute.models.book import Book
 from lute.models.term import Term
 from tests.api.utils import assert_problem, problem_fields
 
@@ -465,6 +466,169 @@ def test_marking_the_rest_known_refreshes_the_language_stats(client, spanish):
     url = f"/api/v1/books/{book_id}/pages/1/read"
     client.post(url, json={"markRestAsKnown": True})
     assert _stats_counts(client, other_id) == {0: 1, 99: 1}
+
+
+## Page editing
+
+
+def _page_texts(client, book_id):
+    count = client.get(f"/api/v1/books/{book_id}").json["pageCount"]
+    return [
+        client.get(f"/api/v1/books/{book_id}/pages/{n}").json["text"]
+        for n in range(1, count + 1)
+    ]
+
+
+def _words(page):
+    return [
+        ti["text"]
+        for para in page["paragraphs"]
+        for sentence in para
+        for ti in sentence
+        if ti["word"] is not None
+    ]
+
+
+@pytest.mark.usefixtures("empty_db")
+def test_update_page(client, spanish):
+    "The new text is parsed and returned, and GET shows it."
+    book_id = _book_id(client, spanish, text="Uno.\n---\nDos.")
+    url = f"/api/v1/books/{book_id}/pages/2"
+    response = client.patch(url, json={"text": "Tres gatos."})
+    assert response.status_code == 200
+    assert response.json["pageNum"] == 2
+    assert response.json["text"] == "Tres gatos."
+    assert _words(response.json) == ["Tres", "gatos"]
+    assert client.get(url).json == response.json
+    assert _page_texts(client, book_id) == ["Uno.", "Tres gatos."]
+
+
+@pytest.mark.usefixtures("empty_db")
+def test_update_read_page_updates_its_sentences(client, spanish):
+    "References come from a read page's sentences, so they follow the text."
+    book_id = _book_id(client, spanish, text="Hola gato.")
+    client.post(f"/api/v1/books/{book_id}/pages/1/read", json={})
+    client.patch(f"/api/v1/books/{book_id}/pages/1", json={"text": "Hola perro."})
+    query = f"languageId={spanish.id}&text=perro"
+    refs = client.get(f"/api/v1/terms/references?{query}").json
+    assert refs["inflections"][0]["references"][0]["sentence"] == "Hola <b>perro</b>."
+
+
+@pytest.mark.parametrize("text", ["", "   ", "\n\u200b"])
+@pytest.mark.usefixtures("empty_db")
+def test_page_text_must_not_be_blank(client, spanish, text):
+    "Blank text is a 422, for an edit and a new page."
+    book_id = _book_id(client, spanish)
+    response = client.patch(f"/api/v1/books/{book_id}/pages/1", json={"text": text})
+    assert_problem(response, 422)
+    assert ("json", "text") in problem_fields(response)
+    response = client.post(
+        f"/api/v1/books/{book_id}/pages", json={"pageNum": 1, "text": text}
+    )
+    assert_problem(response, 422)
+    assert ("json", "text") in problem_fields(response)
+
+
+@pytest.mark.usefixtures("empty_db")
+def test_add_page_before_and_after(client, spanish):
+    "Pages from the new page's number on move up one."
+    book_id = _book_id(client, spanish, text="Uno.\n---\nDos.")
+    url = f"/api/v1/books/{book_id}/pages"
+
+    response = client.post(url, json={"pageNum": 1, "text": "Cero."})
+    assert response.status_code == 201
+    assert response.json["pageNum"] == 1
+    assert response.json["text"] == "Cero."
+    assert _page_texts(client, book_id) == ["Cero.", "Uno.", "Dos."]
+
+    response = client.post(url, json={"pageNum": 4, "text": "Tres."})
+    assert response.status_code == 201
+    assert response.json["pageNum"] == 4
+    assert _page_texts(client, book_id) == ["Cero.", "Uno.", "Dos.", "Tres."]
+
+    response = client.post(url, json={"pageNum": 3, "text": "Uno y medio."})
+    assert response.json["pageNum"] == 3
+    assert _page_texts(client, book_id) == [
+        "Cero.",
+        "Uno.",
+        "Uno y medio.",
+        "Dos.",
+        "Tres.",
+    ]
+    assert client.get(f"/api/v1/books/{book_id}").json["currentPage"] == 1
+
+
+@pytest.mark.usefixtures("empty_db")
+def test_add_page_past_the_end_is_422(client, spanish):
+    "The new page can only follow the last page."
+    book_id = _book_id(client, spanish, text="Uno.\n---\nDos.")
+    response = client.post(
+        f"/api/v1/books/{book_id}/pages", json={"pageNum": 4, "text": "Cuatro."}
+    )
+    assert_problem(response, 422)
+    assert ("json", "pageNum") in problem_fields(response)
+    assert _page_texts(client, book_id) == ["Uno.", "Dos."]
+
+
+@pytest.mark.usefixtures("empty_db")
+def test_delete_page(client, spanish):
+    "Pages after it move down one."
+    book_id = _book_id(client, spanish, text="Uno.\n---\nDos.\n---\nTres.")
+    response = client.delete(f"/api/v1/books/{book_id}/pages/2")
+    assert response.status_code == 204
+    assert _page_texts(client, book_id) == ["Uno.", "Tres."]
+    client.delete(f"/api/v1/books/{book_id}/pages/2")
+    assert _page_texts(client, book_id) == ["Uno."]
+
+
+@pytest.mark.usefixtures("empty_db")
+def test_delete_only_page_is_409(client, spanish):
+    "A book needs a page."
+    book_id = _book_id(client, spanish, text="Uno.")
+    assert_problem(client.delete(f"/api/v1/books/{book_id}/pages/1"), 409)
+    assert _page_texts(client, book_id) == ["Uno."]
+
+
+@pytest.mark.usefixtures("empty_db")
+def test_page_editing_stales_the_book_stats(client, spanish):
+    "The stats count the new text."
+    book_id = _book_id(client, spanish, text="Hola.")
+    assert _stats_counts(client, book_id) == {0: 1}
+    client.patch(f"/api/v1/books/{book_id}/pages/1", json={"text": "Hola gato."})
+    assert _stats_counts(client, book_id) == {0: 2}
+    client.post(
+        f"/api/v1/books/{book_id}/pages", json={"pageNum": 2, "text": "Adiós perro."}
+    )
+    assert _stats_counts(client, book_id) == {0: 4}
+    client.delete(f"/api/v1/books/{book_id}/pages/1")
+    assert _stats_counts(client, book_id) == {0: 2}
+
+
+@pytest.mark.usefixtures("empty_db")
+def test_page_editing_without_the_parser_is_409(client, spanish, monkeypatch):
+    "The text can't be parsed."
+    book_id = _book_id(client, spanish)
+    monkeypatch.setattr(Book, "is_supported", property(lambda _book: False))
+    page = {"text": "Uno."}
+    assert_problem(client.patch(f"/api/v1/books/{book_id}/pages/1", json=page), 409)
+    page = {"pageNum": 1, "text": "Uno."}
+    assert_problem(client.post(f"/api/v1/books/{book_id}/pages", json=page), 409)
+
+
+@pytest.mark.usefixtures("empty_db")
+def test_page_editing_missing_book_or_page_is_404(client, spanish):
+    "No such book or page."
+    book_id = _book_id(client, spanish)
+    page = {"text": "Uno."}
+    assert_problem(client.patch(f"/api/v1/books/{book_id}/pages/2", json=page), 404)
+    assert_problem(client.delete(f"/api/v1/books/{book_id}/pages/2"), 404)
+    missing = book_id + 1000
+    assert_problem(client.patch(f"/api/v1/books/{missing}/pages/1", json=page), 404)
+    assert_problem(client.delete(f"/api/v1/books/{missing}/pages/1"), 404)
+    response = client.post(
+        f"/api/v1/books/{missing}/pages", json={"pageNum": 1, "text": "Uno."}
+    )
+    assert_problem(response, 404)
 
 
 ## Import

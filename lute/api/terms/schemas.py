@@ -4,6 +4,7 @@ from marshmallow import fields, validate
 
 from lute.api.filters import TEXT_MODES
 from lute.api.schemas.common import (
+    NOT_BLANK,
     USER_STATUSES,
     InSchema,
     JsonInSchema,
@@ -28,15 +29,6 @@ SORTS = [f"{f}:{d}" for f in SORT_FIELDS for d in ("asc", "desc")]
 
 MAX_PAGE = 1_000_000
 MAX_PAGE_SIZE = 500
-
-# What Lute's parsing removes from a term's text: whitespace (as
-# python's str.isspace), zero-width spaces and paragraph marks.  An
-# explicit class, so that clients' regex engines agree.
-_BLANK = (
-    r"\t\n\v\f\r\x1c-\x1f \x85\xa0\u1680\u2000-\u200b\u2028\u2029\u202f\u205f"
-    r"\u3000\u00b6"
-)
-_NOT_BLANK = validate.Regexp(f"^[{_BLANK}]*[^{_BLANK}]", error="Must not be blank.")
 
 
 def _text_mode_field():
@@ -159,7 +151,7 @@ class TermLookupArgsIn(InSchema):
 
     language_id = id_field(required=True)
     text = fields.String(
-        required=True, validate=[validate.Length(min=1, max=250), _NOT_BLANK]
+        required=True, validate=[validate.Length(min=1, max=250), NOT_BLANK]
     )
 
 
@@ -169,9 +161,9 @@ class _TermFieldsIn(JsonInSchema):
     status = _user_status_field()
     translation = fields.String(allow_none=True, validate=validate.Length(max=500))
     pronunciation = fields.String(allow_none=True, validate=validate.Length(max=100))
-    tags = fields.List(fields.String(validate=[validate.Length(min=1), _NOT_BLANK]))
+    tags = fields.List(fields.String(validate=[validate.Length(min=1), NOT_BLANK]))
     parents = fields.List(
-        fields.String(validate=[validate.Length(min=1, max=250), _NOT_BLANK])
+        fields.String(validate=[validate.Length(min=1, max=250), NOT_BLANK])
     )
     sync_status = fields.Boolean()
     image = fields.String(allow_none=True, validate=validate.Length(max=500))
@@ -182,7 +174,7 @@ class TermCreateIn(_TermFieldsIn):
 
     language_id = id_field(required=True)
     text = fields.String(
-        required=True, validate=[validate.Length(min=1, max=250), _NOT_BLANK]
+        required=True, validate=[validate.Length(min=1, max=250), NOT_BLANK]
     )
 
 
@@ -190,7 +182,7 @@ class TermUpdateIn(_TermFieldsIn):
     "Changes to a term; absent fields are unchanged."
 
     text = fields.String(
-        validate=[validate.Length(min=1, max=250), _NOT_BLANK],
+        validate=[validate.Length(min=1, max=250), NOT_BLANK],
         metadata={"description": "Only the case of the text can change."},
     )
 

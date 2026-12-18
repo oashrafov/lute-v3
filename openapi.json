@@ -1175,6 +1175,61 @@
         ]
       }
     },
+    "/books/{bookId}/pages": {
+      "post": {
+        "responses": {
+          "422": {
+            "$ref": "#/components/responses/UNPROCESSABLE_ENTITY"
+          },
+          "409": {
+            "$ref": "#/components/responses/CONFLICT"
+          },
+          "404": {
+            "$ref": "#/components/responses/NOT_FOUND"
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/DEFAULT_ERROR"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PageCreate"
+              }
+            }
+          }
+        },
+        "summary": "Add a page; the pages from its number on move up one.",
+        "tags": [
+          "Books"
+        ]
+      },
+      "parameters": [
+        {
+          "in": "path",
+          "name": "bookId",
+          "required": true,
+          "schema": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 9223372036854775807
+          }
+        }
+      ]
+    },
     "/books/{bookId}/pages/{pageNum}": {
       "get": {
         "responses": {
@@ -1223,7 +1278,67 @@
             "maximum": 9223372036854775807
           }
         }
-      ]
+      ],
+      "patch": {
+        "responses": {
+          "422": {
+            "$ref": "#/components/responses/UNPROCESSABLE_ENTITY"
+          },
+          "409": {
+            "$ref": "#/components/responses/CONFLICT"
+          },
+          "404": {
+            "$ref": "#/components/responses/NOT_FOUND"
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/DEFAULT_ERROR"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PageUpdate"
+              }
+            }
+          }
+        },
+        "summary": "Change a page's text.",
+        "tags": [
+          "Books"
+        ]
+      },
+      "delete": {
+        "responses": {
+          "409": {
+            "$ref": "#/components/responses/CONFLICT"
+          },
+          "404": {
+            "$ref": "#/components/responses/NOT_FOUND"
+          },
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "$ref": "#/components/responses/DEFAULT_ERROR"
+          }
+        },
+        "summary": "Delete a page; the pages after it move down one.",
+        "tags": [
+          "Books"
+        ]
+      }
     },
     "/books/{bookId}/pages/{pageNum}/open": {
       "post": {
@@ -4102,6 +4217,27 @@
         ],
         "additionalProperties": false
       },
+      "PageCreate": {
+        "type": "object",
+        "properties": {
+          "pageNum": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000000,
+            "description": "The new page's number: the pages from it on move up one.  At most the page count + 1."
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[\\t\\n\\v\\f\\r\\x1c-\\x1f \\x85\\xa0\\u1680\\u2000-\\u200b\\u2028\\u2029\\u202f\\u205f\\u3000\\u00b6]*[^\\t\\n\\v\\f\\r\\x1c-\\x1f \\x85\\xa0\\u1680\\u2000-\\u200b\\u2028\\u2029\\u202f\\u205f\\u3000\\u00b6]"
+          }
+        },
+        "required": [
+          "pageNum",
+          "text"
+        ],
+        "additionalProperties": false
+      },
       "Word": {
         "type": "object",
         "properties": {
@@ -4214,6 +4350,20 @@
           "paragraphs",
           "text"
         ]
+      },
+      "PageUpdate": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[\\t\\n\\v\\f\\r\\x1c-\\x1f \\x85\\xa0\\u1680\\u2000-\\u200b\\u2028\\u2029\\u202f\\u205f\\u3000\\u00b6]*[^\\t\\n\\v\\f\\r\\x1c-\\x1f \\x85\\xa0\\u1680\\u2000-\\u200b\\u2028\\u2029\\u202f\\u205f\\u3000\\u00b6]"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "additionalProperties": false
       },
       "MarkPageRead": {
         "type": "object",

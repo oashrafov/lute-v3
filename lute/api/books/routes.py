@@ -34,7 +34,9 @@ from lute.api.books.schemas import (
     ImportFileIn,
     ImportUrlIn,
     MarkPageReadIn,
+    PageCreateIn,
     PageOut,
+    PageUpdateIn,
     StatusCountOut,
 )
 
@@ -300,15 +302,85 @@ def delete_audio(book_id):
 ## Pages
 
 
+def _supported_or_409(book):
+    "Abort with 409 if the book's language can't be parsed here."
+    if not book.is_supported:
+        abort(409, message=f"The {book.language.parser_type} parser isn't available.")
+
+
+def _rendered_page(book, text):
+    paragraphs = RenderService(db.session).get_paragraphs(text.text, book.language)
+    return _page(text, paragraphs)
+
+
+@bp.route("/<id:bookId>/pages", methods=["POST"])
+@bp.arguments(PageCreateIn)
+@bp.response(201, PageOut)
+@bp.alt_response(404, response="NOT_FOUND")
+@bp.alt_response(409, response="CONFLICT")
+def create_page(args, book_id):
+    "Add a page; the pages from its number on move up one."
+    book = get_book_or_404(book_id)
+    page_num = args["page_num"]
+    if page_num > book.page_count + 1:
+        message = f"Must be at most {book.page_count + 1}."
+        abort(422, errors={"json": {"pageNum": [message]}})
+    _supported_or_409(book)
+    if page_num <= book.page_count:
+        text = book.add_page_before(page_num)
+    else:
+        text = book.add_page_after(book.page_count)
+    # The text is parsed with its book's language, so set the book first.
+    text.book = book
+    text.text = args["text"]
+    db.session.add(book)
+    db.session.commit()
+    # Reload the pages in order.
+    db.session.expire(book, ["texts"])
+    StatsService(db.session).mark_stale(book)
+    return _rendered_page(book, text)
+
+
 @bp.route("/<id:bookId>/pages/<id:pageNum>", methods=["GET"])
 @bp.response(200, PageOut)
 @bp.alt_response(404, response="NOT_FOUND")
 def get_page(book_id, page_num):
     "A page, without changing anything (see open)."
     book = get_book_or_404(book_id)
+    return _rendered_page(book, _text_or_404(book, page_num))
+
+
+@bp.route("/<id:bookId>/pages/<id:pageNum>", methods=["PATCH"])
+@bp.arguments(PageUpdateIn)
+@bp.response(200, PageOut)
+@bp.alt_response(404, response="NOT_FOUND")
+@bp.alt_response(409, response="CONFLICT")
+def update_page(args, book_id, page_num):
+    "Change a page's text."
+    book = get_book_or_404(book_id)
     text = _text_or_404(book, page_num)
-    paragraphs = RenderService(db.session).get_paragraphs(text.text, book.language)
-    return _page(text, paragraphs)
+    _supported_or_409(book)
+    text.text = args["text"]
+    db.session.add(text)
+    db.session.commit()
+    StatsService(db.session).mark_stale(book)
+    return _rendered_page(book, text)
+
+
+@bp.route("/<id:bookId>/pages/<id:pageNum>", methods=["DELETE"])
+@bp.response(204)
+@bp.alt_response(404, response="NOT_FOUND")
+@bp.alt_response(409, response="CONFLICT")
+def delete_page(book_id, page_num):
+    "Delete a page; the pages after it move down one."
+    book = get_book_or_404(book_id)
+    _text_or_404(book, page_num)
+    if book.page_count == 1:
+        abort(409, message="A book needs at least one page.")
+    book.remove_page(page_num)
+    db.session.add(book)
+    db.session.commit()
+    StatsService(db.session).mark_stale(book)
 
 
 @bp.route("/<id:bookId>/pages/<id:pageNum>/open", methods=["POST"])

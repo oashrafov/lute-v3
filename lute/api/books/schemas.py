@@ -6,6 +6,7 @@ from marshmallow import fields, validate
 from lute.book.forms import ALLOWED_AUDIO_EXTENSIONS
 from lute.api.filters import TEXT_MODES
 from lute.api.schemas.common import (
+    NOT_BLANK,
     InSchema,
     JsonInSchema,
     LocalDateTime,
@@ -227,6 +228,30 @@ class PageOut(OutSchema):
     page_num = fields.Integer()
     text = fields.String()
     paragraphs = fields.List(fields.List(fields.List(fields.Nested(TextItemOut))))
+
+
+def _page_text_field(**kwargs):
+    return fields.String(validate=[validate.Length(min=1), NOT_BLANK], **kwargs)
+
+
+class PageUpdateIn(JsonInSchema):
+    "A page's new text."
+
+    text = _page_text_field(required=True)
+
+
+class PageCreateIn(JsonInSchema):
+    "A new page."
+
+    page_num = fields.Integer(
+        required=True,
+        validate=validate.Range(min=1, max=MAX_PAGE),
+        metadata={
+            "description": "The new page's number: the pages from it on move up "
+            "one.  At most the page count + 1."
+        },
+    )
+    text = _page_text_field(required=True)
 
 
 class MarkPageReadIn(JsonInSchema):

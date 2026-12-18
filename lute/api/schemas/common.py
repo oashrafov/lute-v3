@@ -27,6 +27,15 @@ USER_STATUSES = [1, 2, 3, 4, 5, 98, 99]
 
 TEXT_DIRECTIONS = ["ltr", "rtl"]
 
+# What Lute's parsing removes from a text: whitespace (as python's
+# str.isspace), zero-width spaces and paragraph marks.  An explicit
+# class, so that clients' regex engines agree.
+_BLANK = (
+    r"\t\n\v\f\r\x1c-\x1f \x85\xa0\u1680\u2000-\u200b\u2028\u2029\u202f\u205f"
+    r"\u3000\u00b6"
+)
+NOT_BLANK = validate.Regexp(f"^[{_BLANK}]*[^{_BLANK}]", error="Must not be blank.")
+
 
 def camelcase(s):
     "snake_case to camelCase."
