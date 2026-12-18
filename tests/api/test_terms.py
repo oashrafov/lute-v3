@@ -7,10 +7,12 @@ import io
 import os
 from io import BytesIO
 import pytest
+import requests
 from flask import current_app
 
 from lute.db import db
 from lute.models.book import BookStats
+from lute.api.terms import routes as term_routes
 from tests.utils import add_terms, make_book
 from tests.api.utils import assert_problem, problem_fields
 
@@ -766,3 +768,157 @@ def test_user_image(client, spanish):
     assert response.data == b"JPEG"
     assert_problem(client.get(f"/api/v1/userimages/{spanish.id}/nope.jpg"), 404)
     assert_problem(client.get(f"/api/v1/userimages/{spanish.id}/../g.jpg"), 404)
+
+
+_PNG = b"\x89PNG\r\n\x1a\n fake png"
+
+
+def test_image_search(client, monkeypatch):
+    "The urls of the images found."
+    images = [{"html": "<img>", "src": "https://x.com/a.jpg"}]
+    monkeypatch.setattr(term_routes, "search_bing_images", lambda text: (images, ""))
+    response = client.get("/api/v1/userimages/search?text=gato")
+    assert response.status_code == 200
+    assert response.json == [{"url": "https://x.com/a.jpg"}]
+
+
+def test_image_search_failure_is_502(client, monkeypatch):
+    "Bing didn't answer."
+    monkeypatch.setattr(
+        term_routes, "search_bing_images", lambda text: ([], "timed out")
+    )
+    response = client.get("/api/v1/userimages/search?text=gato")
+    body = assert_problem(response, 502)
+    assert "timed out" in body["detail"]
+
+
+def test_image_search_needs_text(client):
+    "The text is required."
+    response = client.get("/api/v1/userimages/search")
+    assert_problem(response, 400)
+    assert ("query", "text") in problem_fields(response)
+
+
+def _upload(client, language_id, name, content=_PNG):
+    return client.post(
+        f"/api/v1/userimages/{language_id}",
+        data={"file": (BytesIO(content), name), "text": "gato"},
+        content_type="multipart/form-data",
+    )
+
+
+@pytest.mark.usefixtures("empty_db")
+def test_upload_image(client, spanish):
+    "Saved with its type's extension, and served at its url."
+    response = _upload(client, spanish.id, "Cat.PNG")
+    assert response.status_code == 201
+    body = response.json
+    assert body["filename"].endswith(".png")
+    assert body["url"] == f"/api/v1/userimages/{spanish.id}/{body['filename']}"
+    assert client.get(body["url"]).data == _PNG
+
+    term_id = _term_id(client, spanish, "gato", image=body["filename"])
+    assert client.get(f"/api/v1/terms/{term_id}").json["imageUrl"] == body["url"]
+
+
+@pytest.mark.parametrize("name", ["x.svg", "x.txt", "x.html", "png"])
+@pytest.mark.usefixtures("empty_db")
+def test_upload_image_type_is_422(client, spanish, name):
+    "Only image types that can't run scripts."
+    response = _upload(client, spanish.id, name)
+    assert_problem(response, 422)
+    assert ("form", "file") in problem_fields(response)
+
+
+def test_upload_image_for_missing_language_is_404(client):
+    "No such language."
+    assert_problem(_upload(client, 9999, "x.png"), 404)
+
+
+class _FakeImageResponse:
+    "A streamed requests.Response stand-in."
+
+    def __init__(self, content=_PNG, content_type="image/png", status_code=200):
+        self.content = content
+        self.headers = {"Content-Type": content_type}
+        self.status_code = status_code
+
+    def iter_content(self, chunk_size):
+        "The content in chunks."
+        for i in range(0, len(self.content), chunk_size):
+            yield self.content[i : i + chunk_size]
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_args):
+        return False
+
+
+def _import_image(client, language_id, url="https://x.com/a.png"):
+    return client.post(
+        f"/api/v1/userimages/{language_id}/import", json={"url": url, "text": "gato"}
+    )
+
+
+@pytest.mark.usefixtures("empty_db")
+def test_import_image(client, spanish, monkeypatch):
+    "Saved with the extension of its content type."
+    calls = []
+
+    def _get(url, **kwargs):
+        calls.append((url, kwargs))
+        return _FakeImageResponse(content_type="image/png; charset=binary")
+
+    monkeypatch.setattr(requests, "get", _get)
+    response = _import_image(client, spanish.id)
+    assert response.status_code == 201
+    assert response.json["filename"].endswith(".png")
+    assert client.get(response.json["url"]).data == _PNG
+    assert calls[0][0] == "https://x.com/a.png"
+    assert calls[0][1]["timeout"] == 20
+
+
+@pytest.mark.parametrize(
+    "fake",
+    [
+        _FakeImageResponse(content=b"<html>", content_type="text/html"),
+        _FakeImageResponse(content=b"<svg>", content_type="image/svg+xml"),
+        _FakeImageResponse(status_code=404),
+        _FakeImageResponse(content=b"x" * (10 * 1024 * 1024 + 1)),
+    ],
+)
+@pytest.mark.usefixtures("empty_db")
+def test_import_image_that_is_not_an_image_is_422(client, spanish, monkeypatch, fake):
+    "Not an image Lute keeps, or no image."
+    monkeypatch.setattr(requests, "get", lambda url, **_kwargs: fake)
+    response = _import_image(client, spanish.id)
+    assert_problem(response, 422)
+    assert ("json", "url") in problem_fields(response)
+
+
+@pytest.mark.usefixtures("empty_db")
+def test_import_image_connection_error_is_422(client, spanish, monkeypatch):
+    "The site didn't answer."
+
+    def _fail(url, **_kwargs):
+        raise requests.exceptions.ConnectionError(f"no {url}")
+
+    monkeypatch.setattr(requests, "get", _fail)
+    response = _import_image(client, spanish.id)
+    assert_problem(response, 422)
+    assert ("json", "url") in problem_fields(response)
+
+
+@pytest.mark.parametrize("url", ["ftp://x.com/a.png", "file:///etc/passwd", ""])
+@pytest.mark.usefixtures("empty_db")
+def test_import_image_url_validation(client, spanish, url):
+    "http(s) urls only."
+    response = _import_image(client, spanish.id, url)
+    assert_problem(response, 422)
+    assert ("json", "url") in problem_fields(response)
+
+
+def test_import_image_for_missing_language_is_404(client):
+    "No such language."
+    assert_problem(_import_image(client, 9999), 404)

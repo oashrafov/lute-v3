@@ -12,6 +12,7 @@ from lute.api.schemas.common import (
     LocalDateTime,
     OutSchema,
     count_field,
+    http_url_field,
     id_field,
     page_of,
     status_field,
@@ -348,3 +349,58 @@ class TermTagUpdateIn(JsonInSchema):
 
     text = _tag_text_field()
     comment = fields.String()
+
+
+## Images
+
+IMAGE_EXTENSIONS = ["jpg", "jpeg", "png", "gif", "webp"]
+
+
+def _image_text_field():
+    return fields.String(
+        required=True,
+        validate=[validate.Length(min=1, max=250), NOT_BLANK],
+        metadata={"description": "The term the image is for."},
+    )
+
+
+class ImageSearchArgsIn(InSchema):
+    "An image search."
+
+    text = fields.String(
+        required=True, validate=[validate.Length(min=1, max=250), NOT_BLANK]
+    )
+
+
+class ImageSearchResultOut(OutSchema):
+    "An image found by a search."
+
+    url = fields.String()
+
+
+class ImageUploadIn(InSchema):
+    "An image file for a term."
+
+    file = Upload(
+        required=True,
+        metadata={"description": f"One of: {', '.join(IMAGE_EXTENSIONS)}."},
+    )
+    text = _image_text_field()
+
+
+class ImageImportIn(JsonInSchema):
+    "An image on the web, for a term."
+
+    url = http_url_field(
+        required=True, description="A JPEG, PNG, GIF or WebP image, at most 10 MB."
+    )
+    text = _image_text_field()
+
+
+class UserImageOut(OutSchema):
+    "A saved term image."
+
+    filename = fields.String(
+        metadata={"description": "The term's image, in the language's user images."}
+    )
+    url = fields.String()

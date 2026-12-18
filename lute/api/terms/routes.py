@@ -8,6 +8,7 @@ from collections import defaultdict
 
 from flask import Response, current_app, jsonify, send_from_directory
 from flask_smorest import abort
+import requests
 from sqlalchemy import delete
 
 from lute.db import db
@@ -22,11 +23,17 @@ from lute.models.term import (
 from lute.read.service import Service as ReadService
 from lute.term.model import Repository, ReferencesRepository
 from lute.termimport.service import Service as ImportService, BadImportFileError
+from lute.userimage.service import USER_AGENT, new_image_path, search_bing_images
 from lute.api.blueprint import api_blueprint
 from lute.api.languages.routes import get_language_or_404
 from lute.api.terms.queries import image_url, term_page, term_rows, term_tags
 from lute.api.terms.schemas import (
+    IMAGE_EXTENSIONS,
     BulkUpdateIn,
+    ImageImportIn,
+    ImageSearchArgsIn,
+    ImageSearchResultOut,
+    ImageUploadIn,
     ReferencesOut,
     TermCreateIn,
     TermFilterArgsIn,
@@ -43,6 +50,7 @@ from lute.api.terms.schemas import (
     TermTagOut,
     TermTagUpdateIn,
     TermUpdateIn,
+    UserImageOut,
 )
 
 bp = api_blueprint("Terms", __name__, url_prefix="/terms")
@@ -52,6 +60,15 @@ images_bp = api_blueprint(
 )
 
 _STRING_LIST = {"type": "array", "items": {"type": "string"}}
+
+# Image types that browsers show and that can't run scripts (as svg can).
+_IMAGE_TYPES = {
+    "image/jpeg": "jpeg",
+    "image/png": "png",
+    "image/gif": "gif",
+    "image/webp": "webp",
+}
+_MAX_IMAGE_BYTES = 10 * 1024 * 1024
 _ZWS = "\u200B"
 
 
@@ -491,6 +508,76 @@ def import_terms(form):
 
 
 ## Images
+
+
+def _save_image(language_id, text, ext, write_to):
+    directory, filename = new_image_path(language_id, text, ext)
+    with open(os.path.join(directory, filename), "wb") as f:
+        write_to(f)
+    return {"filename": filename, "url": image_url(language_id, filename)}
+
+
+def _image_url_error(message):
+    abort(422, errors={"json": {"url": [message]}})
+
+
+def _download_image(url):
+    headers = {"User-Agent": USER_AGENT, "Referer": "https://www.bing.com/"}
+    try:
+        with requests.get(url, timeout=20, stream=True, headers=headers) as r:
+            if not 200 <= r.status_code < 300:
+                _image_url_error(f"The image request failed ({r.status_code}).")
+            content_type = r.headers.get("Content-Type", "")
+            ext = _IMAGE_TYPES.get(content_type.split(";")[0].strip().lower())
+            if ext is None:
+                _image_url_error(f"Not a JPEG, PNG, GIF or WebP image: {content_type}")
+            content = b""
+            for chunk in r.iter_content(chunk_size=65536):
+                content += chunk
+                if len(content) > _MAX_IMAGE_BYTES:
+                    _image_url_error("The image is larger than 10 MB.")
+    except requests.RequestException as e:
+        _image_url_error(f"Couldn't get the image: {e}")
+    return content, ext
+
+
+@images_bp.route("/search", methods=["GET"])
+@images_bp.arguments(ImageSearchArgsIn, location="query")
+@images_bp.response(200, ImageSearchResultOut(many=True))
+@images_bp.alt_response(502, response="BAD_GATEWAY")
+def search_images(args):
+    "Images on the web for a text, from a Bing image search."
+    images, error_message = search_bing_images(args["text"])
+    if error_message:
+        abort(502, message=f"The image search failed: {error_message}")
+    return [{"url": image["src"]} for image in images]
+
+
+@images_bp.route("/<id:languageId>", methods=["POST"])
+@images_bp.arguments(ImageUploadIn, location="multipart")
+@images_bp.response(201, UserImageOut)
+@images_bp.alt_response(404, response="NOT_FOUND")
+def upload_image(form, language_id):
+    "Save an image file for a term; set it as the term's image to use it."
+    get_language_or_404(language_id)
+    upload = form["file"]
+    _, ext = os.path.splitext(upload.filename or "")
+    ext = ext.lower().lstrip(".")
+    if ext not in IMAGE_EXTENSIONS:
+        message = f"Must be one of: {', '.join(IMAGE_EXTENSIONS)}."
+        abort(422, errors={"multipart": {"file": [message]}})
+    return _save_image(language_id, form["text"], ext, upload.save)
+
+
+@images_bp.route("/<id:languageId>/import", methods=["POST"])
+@images_bp.arguments(ImageImportIn)
+@images_bp.response(201, UserImageOut)
+@images_bp.alt_response(404, response="NOT_FOUND")
+def import_image(args, language_id):
+    "Save an image from the web for a term; set it as the term's image to use it."
+    get_language_or_404(language_id)
+    content, ext = _download_image(args["url"])
+    return _save_image(language_id, args["text"], ext, lambda f: f.write(content))
 
 
 @images_bp.route("/<id:languageId>/<path:filename>", methods=["GET"])

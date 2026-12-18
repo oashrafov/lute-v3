@@ -2648,6 +2648,155 @@
         ]
       }
     },
+    "/userimages/search": {
+      "get": {
+        "parameters": [
+          {
+            "in": "query",
+            "name": "text",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 250,
+              "pattern": "^[\\t\\n\\v\\f\\r\\x1c-\\x1f \\x85\\xa0\\u1680\\u2000-\\u200b\\u2028\\u2029\\u202f\\u205f\\u3000\\u00b6]*[^\\t\\n\\v\\f\\r\\x1c-\\x1f \\x85\\xa0\\u1680\\u2000-\\u200b\\u2028\\u2029\\u202f\\u205f\\u3000\\u00b6]"
+            },
+            "required": true
+          }
+        ],
+        "responses": {
+          "400": {
+            "$ref": "#/components/responses/BAD_REQUEST"
+          },
+          "502": {
+            "$ref": "#/components/responses/BAD_GATEWAY"
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ImageSearchResult"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/DEFAULT_ERROR"
+          }
+        },
+        "summary": "Images on the web for a text, from a Bing image search.",
+        "tags": [
+          "Images"
+        ]
+      }
+    },
+    "/userimages/{languageId}": {
+      "post": {
+        "responses": {
+          "422": {
+            "$ref": "#/components/responses/UNPROCESSABLE_ENTITY"
+          },
+          "404": {
+            "$ref": "#/components/responses/NOT_FOUND"
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserImage"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/DEFAULT_ERROR"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/ImageUpload"
+              }
+            }
+          }
+        },
+        "summary": "Save an image file for a term; set it as the term's image to use it.",
+        "tags": [
+          "Images"
+        ]
+      },
+      "parameters": [
+        {
+          "in": "path",
+          "name": "languageId",
+          "required": true,
+          "schema": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 9223372036854775807
+          }
+        }
+      ]
+    },
+    "/userimages/{languageId}/import": {
+      "post": {
+        "responses": {
+          "422": {
+            "$ref": "#/components/responses/UNPROCESSABLE_ENTITY"
+          },
+          "404": {
+            "$ref": "#/components/responses/NOT_FOUND"
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserImage"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/DEFAULT_ERROR"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImageImport"
+              }
+            }
+          }
+        },
+        "summary": "Save an image from the web for a term; set it as the term's image to use it.",
+        "tags": [
+          "Images"
+        ]
+      },
+      "parameters": [
+        {
+          "in": "path",
+          "name": "languageId",
+          "required": true,
+          "schema": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 9223372036854775807
+          }
+        }
+      ]
+    },
     "/userimages/{languageId}/{filename}": {
       "get": {
         "responses": {
@@ -5304,6 +5453,78 @@
           "updated"
         ]
       },
+      "ImageSearchResult": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ]
+      },
+      "ImageUpload": {
+        "type": "object",
+        "properties": {
+          "file": {
+            "description": "One of: jpg, jpeg, png, gif, webp.",
+            "type": "string",
+            "format": "binary"
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 250,
+            "pattern": "^[\\t\\n\\v\\f\\r\\x1c-\\x1f \\x85\\xa0\\u1680\\u2000-\\u200b\\u2028\\u2029\\u202f\\u205f\\u3000\\u00b6]*[^\\t\\n\\v\\f\\r\\x1c-\\x1f \\x85\\xa0\\u1680\\u2000-\\u200b\\u2028\\u2029\\u202f\\u205f\\u3000\\u00b6]",
+            "description": "The term the image is for."
+          }
+        },
+        "required": [
+          "file",
+          "text"
+        ],
+        "additionalProperties": false
+      },
+      "UserImage": {
+        "type": "object",
+        "properties": {
+          "filename": {
+            "type": "string",
+            "description": "The term's image, in the language's user images."
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "filename",
+          "url"
+        ]
+      },
+      "ImageImport": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "pattern": "^https?://(?:[0-9]{1,3}(?:\\.[0-9]{1,3}){3}|(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)+[A-Za-z0-9][A-Za-z0-9-]{0,61}[A-Za-z0-9]|[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)(?::[0-9]{1,5})?(?![?#]$)(?:/(?:(?:[A-Za-z0-9\\-._~!$&'()*+,;=:@]|%[0-9A-Fa-f]{2})|/)*)?(?:\\?(?:(?:[A-Za-z0-9\\-._~!$&'()*+,;=:@]|%[0-9A-Fa-f]{2})|[/?])*)?(?:#(?:(?:[A-Za-z0-9\\-._~!$&'()*+,;=:@]|%[0-9A-Fa-f]{2})|[/?])*)?$",
+            "description": "A JPEG, PNG, GIF or WebP image, at most 10 MB."
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 250,
+            "pattern": "^[\\t\\n\\v\\f\\r\\x1c-\\x1f \\x85\\xa0\\u1680\\u2000-\\u200b\\u2028\\u2029\\u202f\\u205f\\u3000\\u00b6]*[^\\t\\n\\v\\f\\r\\x1c-\\x1f \\x85\\xa0\\u1680\\u2000-\\u200b\\u2028\\u2029\\u202f\\u205f\\u3000\\u00b6]",
+            "description": "The term the image is for."
+          }
+        },
+        "required": [
+          "text",
+          "url"
+        ],
+        "additionalProperties": false
+      },
       "WordsRead": {
         "type": "object",
         "properties": {
@@ -5725,6 +5946,16 @@
       },
       "BAD_REQUEST": {
         "description": "Bad Request",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        }
+      },
+      "BAD_GATEWAY": {
+        "description": "Bad Gateway",
         "content": {
           "application/problem+json": {
             "schema": {
