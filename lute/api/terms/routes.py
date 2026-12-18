@@ -8,10 +8,17 @@ from collections import defaultdict
 
 from flask import Response, current_app, jsonify, send_from_directory
 from flask_smorest import abort
+from sqlalchemy import delete
 
 from lute.db import db
 from lute.book.stats import Service as StatsService
-from lute.models.term import Term as DBTerm, TermTextChangedException
+from lute.models.repositories import TermTagRepository
+from lute.models.term import (
+    Term as DBTerm,
+    TermTag,
+    TermTextChangedException,
+    wordtags,
+)
 from lute.read.service import Service as ReadService
 from lute.term.model import Repository, ReferencesRepository
 from lute.termimport.service import Service as ImportService, BadImportFileError
@@ -32,7 +39,9 @@ from lute.api.terms.schemas import (
     TermPageOut,
     TermPopupOut,
     TermSearchArgsIn,
+    TermTagCreateIn,
     TermTagOut,
+    TermTagUpdateIn,
     TermUpdateIn,
 )
 
@@ -345,6 +354,65 @@ def search_terms(args):
 def list_tags():
     "Term tags, by text."
     return term_tags()
+
+
+def _tag_or_404(tag_id):
+    tag = TermTagRepository(db.session).find(tag_id)
+    if tag is None:
+        abort(404, message=f"No term tag with id {tag_id}.")
+    return tag
+
+
+def _abort_if_tag_text_taken(text, except_tag_id=None):
+    other = TermTagRepository(db.session).find_by_text(text)
+    if other is not None and other.id != except_tag_id:
+        abort(409, message=f"Term tag {text} already exists.")
+
+
+@bp.route("/tags", methods=["POST"])
+@bp.arguments(TermTagCreateIn)
+@bp.response(201, TermTagOut)
+@bp.alt_response(409, response="CONFLICT")
+def create_tag(fields):
+    "Add a term tag."
+    text = fields["text"].strip()
+    _abort_if_tag_text_taken(text)
+    tag = TermTag(text, fields["comment"])
+    db.session.add(tag)
+    db.session.commit()
+    return term_tags(tag.id)[0]
+
+
+@bp.route("/tags/<id:tagId>", methods=["PATCH"])
+@bp.arguments(TermTagUpdateIn, required=False)
+@bp.response(200, TermTagOut)
+@bp.alt_response(404, response="NOT_FOUND")
+@bp.alt_response(409, response="CONFLICT")
+def update_tag(fields, tag_id):
+    "Rename a term tag or change its comment."
+    tag = _tag_or_404(tag_id)
+    if "text" in fields:
+        text = fields["text"].strip()
+        _abort_if_tag_text_taken(text, except_tag_id=tag.id)
+        tag.text = text
+    if "comment" in fields:
+        tag.comment = fields["comment"]
+    db.session.add(tag)
+    db.session.commit()
+    return term_tags(tag.id)[0]
+
+
+@bp.route("/tags/<id:tagId>", methods=["DELETE"])
+@bp.response(204)
+@bp.alt_response(404, response="NOT_FOUND")
+def delete_tag(tag_id):
+    "Delete a term tag; its terms lose it."
+    tag = _tag_or_404(tag_id)
+    db.session.delete(tag)
+    # The relationship doesn't always delete the tag's wordtags rows
+    # (GitHub issue 455).
+    db.session.execute(delete(wordtags).where(wordtags.c.WtTgID == tag_id))
+    db.session.commit()
 
 
 @bp.route("/tags/suggestions", methods=["GET"])

@@ -2230,6 +2230,115 @@
         "tags": [
           "Terms"
         ]
+      },
+      "post": {
+        "responses": {
+          "422": {
+            "$ref": "#/components/responses/UNPROCESSABLE_ENTITY"
+          },
+          "409": {
+            "$ref": "#/components/responses/CONFLICT"
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TermTag"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/DEFAULT_ERROR"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TermTagCreate"
+              }
+            }
+          }
+        },
+        "summary": "Add a term tag.",
+        "tags": [
+          "Terms"
+        ]
+      }
+    },
+    "/terms/tags/{tagId}": {
+      "patch": {
+        "responses": {
+          "422": {
+            "$ref": "#/components/responses/UNPROCESSABLE_ENTITY"
+          },
+          "409": {
+            "$ref": "#/components/responses/CONFLICT"
+          },
+          "404": {
+            "$ref": "#/components/responses/NOT_FOUND"
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TermTag"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/DEFAULT_ERROR"
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TermTagUpdate"
+              }
+            }
+          }
+        },
+        "summary": "Rename a term tag or change its comment.",
+        "tags": [
+          "Terms"
+        ]
+      },
+      "parameters": [
+        {
+          "in": "path",
+          "name": "tagId",
+          "required": true,
+          "schema": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 9223372036854775807
+          }
+        }
+      ],
+      "delete": {
+        "responses": {
+          "404": {
+            "$ref": "#/components/responses/NOT_FOUND"
+          },
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "$ref": "#/components/responses/DEFAULT_ERROR"
+          }
+        },
+        "summary": "Delete a term tag; its terms lose it.",
+        "tags": [
+          "Terms"
+        ]
       }
     },
     "/terms/tags/suggestions": {
@@ -5079,6 +5188,40 @@
           "termCount",
           "text"
         ]
+      },
+      "TermTagCreate": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[\\t\\n\\v\\f\\r\\x1c-\\x1f \\x85\\xa0\\u1680\\u2000-\\u200b\\u2028\\u2029\\u202f\\u205f\\u3000\\u00b6]*[^\\t\\n\\v\\f\\r\\x1c-\\x1f \\x85\\xa0\\u1680\\u2000-\\u200b\\u2028\\u2029\\u202f\\u205f\\u3000\\u00b6]",
+            "description": "Leading and trailing spaces are removed."
+          },
+          "comment": {
+            "type": "string",
+            "default": ""
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "additionalProperties": false
+      },
+      "TermTagUpdate": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[\\t\\n\\v\\f\\r\\x1c-\\x1f \\x85\\xa0\\u1680\\u2000-\\u200b\\u2028\\u2029\\u202f\\u205f\\u3000\\u00b6]*[^\\t\\n\\v\\f\\r\\x1c-\\x1f \\x85\\xa0\\u1680\\u2000-\\u200b\\u2028\\u2029\\u202f\\u205f\\u3000\\u00b6]",
+            "description": "Leading and trailing spaces are removed."
+          },
+          "comment": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
       },
       "TermImport": {
         "type": "object",

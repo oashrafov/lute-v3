@@ -255,8 +255,8 @@ def term_rows(args):
     return [row_to_item(r) for r in db.session.execute(TermListQuery().filtered(args))]
 
 
-def term_tags():
-    "All term tags, with how many terms have each."
+def term_tags(tag_id=None):
+    "All term tags, or the one with tag_id, with how many terms have each."
     counts = (
         select(wordtags.c.WtTgID.label("tag_id"), sqlf.count().label("n"))
         .group_by(wordtags.c.WtTgID)
@@ -272,6 +272,8 @@ def term_tags():
         .outerjoin(counts, counts.c.tag_id == _tags.c.TgID)
         .order_by(_tags.c.TgText, _tags.c.TgID)
     )
+    if tag_id is not None:
+        query = query.where(_tags.c.TgID == tag_id)
     return [
         {
             "id": r.TgID,

@@ -664,6 +664,93 @@ def test_tags(client, spanish):
     assert client.get("/api/v1/terms/tags/suggestions").json == ["noun", "pet"]
 
 
+def _tags_by_text(client):
+    return {t["text"]: t for t in client.get("/api/v1/terms/tags").json}
+
+
+@pytest.mark.usefixtures("empty_db")
+def test_create_tag(client, spanish):
+    "Created with its comment; listed with a term count."
+    response = client.post(
+        "/api/v1/terms/tags", json={"text": " noun ", "comment": "Nouns"}
+    )
+    assert response.status_code == 201
+    tag = response.json
+    assert tag == {"id": tag["id"], "text": "noun", "comment": "Nouns", "termCount": 0}
+    _term_id(client, spanish, "gato", tags=["noun"])
+    assert _tags_by_text(client)["noun"]["termCount"] == 1
+
+    response = client.post("/api/v1/terms/tags", json={"text": "verb"})
+    assert response.json["comment"] == ""
+
+
+@pytest.mark.usefixtures("empty_db")
+def test_create_existing_tag_is_409(client):
+    "Tag texts are unique."
+    client.post("/api/v1/terms/tags", json={"text": "noun"})
+    assert_problem(client.post("/api/v1/terms/tags", json={"text": " noun"}), 409)
+
+
+@pytest.mark.parametrize("body", [{}, {"text": ""}, {"text": " \u200b"}])
+def test_tag_validation(client, body):
+    "The text is required and not blank."
+    response = client.post("/api/v1/terms/tags", json=body)
+    assert_problem(response, 422)
+    assert ("json", "text") in problem_fields(response)
+
+
+@pytest.mark.usefixtures("empty_db")
+def test_update_tag(client, spanish):
+    "Renamed tags show on their terms; absent fields are unchanged."
+    term_id = _term_id(client, spanish, "gato", tags=["noun"])
+    tag_id = _tags_by_text(client)["noun"]["id"]
+    url = f"/api/v1/terms/tags/{tag_id}"
+
+    response = client.patch(url, json={"text": "sustantivo"})
+    assert response.status_code == 200
+    assert response.json == {
+        "id": tag_id,
+        "text": "sustantivo",
+        "comment": "",
+        "termCount": 1,
+    }
+    assert client.get(f"/api/v1/terms/{term_id}").json["tags"] == ["sustantivo"]
+
+    response = client.patch(url, json={"comment": "Nouns"})
+    assert response.json["text"] == "sustantivo"
+    assert response.json["comment"] == "Nouns"
+    assert client.patch(url, json={"text": "sustantivo"}).status_code == 200
+
+
+@pytest.mark.usefixtures("empty_db")
+def test_rename_tag_to_existing_tag_is_409(client, spanish):
+    "Another tag has the text."
+    _term_id(client, spanish, "gato", tags=["noun", "pet"])
+    tag_id = _tags_by_text(client)["noun"]["id"]
+    response = client.patch(f"/api/v1/terms/tags/{tag_id}", json={"text": "pet"})
+    assert_problem(response, 409)
+
+
+@pytest.mark.usefixtures("empty_db")
+def test_delete_tag(client, spanish):
+    "The tag's terms lose it."
+    term_id = _term_id(client, spanish, "gato", tags=["noun", "pet"])
+    tag_id = _tags_by_text(client)["noun"]["id"]
+    response = client.delete(f"/api/v1/terms/tags/{tag_id}")
+    assert response.status_code == 204
+    assert list(_tags_by_text(client)) == ["pet"]
+    assert client.get(f"/api/v1/terms/{term_id}").json["tags"] == ["pet"]
+    assert _list(client, "tags=noun")["filteredCount"] == 0
+
+
+@pytest.mark.usefixtures("empty_db")
+def test_missing_tag_is_404(client):
+    "No such tag."
+    url = "/api/v1/terms/tags/9999"
+    assert_problem(client.patch(url, json={"text": "x"}), 404)
+    assert_problem(client.delete(url), 404)
+
+
 ## Images
 
 

@@ -326,3 +326,25 @@ class TermTagOut(OutSchema):
     text = fields.String()
     comment = fields.String()
     term_count = fields.Integer()
+
+
+def _tag_text_field(**kwargs):
+    return fields.String(
+        validate=[validate.Length(min=1), NOT_BLANK],
+        metadata={"description": "Leading and trailing spaces are removed."},
+        **kwargs,
+    )
+
+
+class TermTagCreateIn(JsonInSchema):
+    "A new term tag."
+
+    text = _tag_text_field(required=True)
+    comment = fields.String(load_default="")
+
+
+class TermTagUpdateIn(JsonInSchema):
+    "Changes to a term tag; absent fields are unchanged."
+
+    text = _tag_text_field()
+    comment = fields.String()
