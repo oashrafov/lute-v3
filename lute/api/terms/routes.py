@@ -69,6 +69,7 @@ _IMAGE_TYPES = {
     "image/gif": "gif",
     "image/webp": "webp",
 }
+_IMAGE_EXTENSION_TYPES = {ext: t for t, ext in _IMAGE_TYPES.items()}
 _MAX_IMAGE_BYTES = 10 * 1024 * 1024
 _ZWS = "\u200B"
 
@@ -601,4 +602,7 @@ def import_image(args, language_id):
 def get_image(language_id, filename):
     "A term image."
     directory = os.path.join(current_app.env_config.userimagespath, str(language_id))
-    return send_from_directory(directory, filename, max_age=0)
+    # Python before 3.13 doesn't know the webp type.
+    ext = os.path.splitext(filename)[1].lower().lstrip(".")
+    mimetype = {"jpg": "image/jpeg", **_IMAGE_EXTENSION_TYPES}.get(ext)
+    return send_from_directory(directory, filename, mimetype=mimetype, max_age=0)

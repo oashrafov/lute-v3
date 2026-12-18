@@ -871,10 +871,22 @@ def test_upload_image(client, spanish):
     body = response.json
     assert body["filename"].endswith(".png")
     assert body["url"] == f"/api/v1/userimages/{spanish.id}/{body['filename']}"
-    assert client.get(body["url"]).data == _PNG
+    image = client.get(body["url"])
+    assert (image.data, image.mimetype) == (_PNG, "image/png")
 
     term_id = _term_id(client, spanish, "gato", image=body["filename"])
     assert client.get(f"/api/v1/terms/{term_id}").json["imageUrl"] == body["url"]
+
+
+@pytest.mark.parametrize(
+    "name,mimetype",
+    [("a.webp", "image/webp"), ("a.JPG", "image/jpeg"), ("a.gif", "image/gif")],
+)
+@pytest.mark.usefixtures("empty_db")
+def test_uploaded_image_types(client, spanish, name, mimetype):
+    "Served with their type."
+    url = _upload(client, spanish.id, name).json["url"]
+    assert client.get(url).mimetype == mimetype
 
 
 @pytest.mark.parametrize("name", ["x.svg", "x.txt", "x.html", "png"])
