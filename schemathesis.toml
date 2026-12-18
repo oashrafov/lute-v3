@@ -64,3 +64,36 @@ checks.positive_data_acceptance.expected-statuses = ["2xx", "404", "409", "422"]
 [[operations]]
 include-name = "PATCH /anki/specs/{specId}"
 checks.positive_data_acceptance.expected-statuses = ["2xx", "404", "409", "422"]
+
+# Fetch from the internet: the image search, and the image at the
+# given url.
+[[operations]]
+include-name = "GET /userimages/search"
+enabled = false
+
+[[operations]]
+include-name = "POST /userimages/{languageId}/import"
+enabled = false
+
+# The file decides: an image must be of a supported type (by
+# extension), and a term import must be a csv Lute can read, with
+# terms of existing languages.  So a schema-valid upload can be a 422.
+[[operations]]
+include-name = "POST /userimages/{languageId}"
+checks.positive_data_acceptance.expected-statuses = ["2xx", "404", "409", "422"]
+# Form values are text, so a number sent for the text field is a
+# valid string, and the upload is accepted.
+checks.negative_data_rejection.expected-statuses = [
+  "400", "401", "403", "404", "405", "406", "409", "415", "422", "428", "429",
+  "5xx", "201",
+]
+
+[[operations]]
+include-name = "POST /terms/import"
+checks.positive_data_acceptance.expected-statuses = ["2xx", "404", "409", "422"]
+
+# A new page can only be added up to the page count + 1, so a
+# schema-valid page number can be a 422.
+[[operations]]
+include-name = "POST /books/{bookId}/pages"
+checks.positive_data_acceptance.expected-statuses = ["2xx", "404", "409", "422"]
