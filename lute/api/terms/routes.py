@@ -29,6 +29,7 @@ from lute.api.languages.routes import get_language_or_404
 from lute.api.terms.queries import image_url, term_page, term_rows, term_tags
 from lute.api.terms.schemas import (
     IMAGE_EXTENSIONS,
+    BulkDeleteIn,
     BulkUpdateIn,
     ImageImportIn,
     ImageSearchArgsIn,
@@ -259,6 +260,20 @@ def bulk_update(args):
     for term in terms:
         term.status = args["changes"]["status"]
         repo.add(term)
+    repo.commit()
+    _mark_stats_stale([term.language_id for term in terms])
+
+
+@bp.route("/bulk-delete", methods=["POST"])
+@bp.arguments(BulkDeleteIn)
+@bp.response(204)
+@bp.alt_response(404, response="NOT_FOUND")
+def bulk_delete(args):
+    "Delete many terms; none if one of them is missing."
+    repo = Repository(db.session)
+    terms = [_load_or_404(repo, term_id) for term_id in dict.fromkeys(args["ids"])]
+    for term in terms:
+        repo.delete(term)
     repo.commit()
     _mark_stats_stale([term.language_id for term in terms])
 

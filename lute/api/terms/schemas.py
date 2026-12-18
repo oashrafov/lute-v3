@@ -240,6 +240,12 @@ class TermImportResultOut(OutSchema):
     skipped = count_field()
 
 
+class BulkDeleteIn(JsonInSchema):
+    "Terms to delete."
+
+    ids = fields.List(id_field(), required=True, validate=validate.Length(min=1))
+
+
 ## Lookups
 
 

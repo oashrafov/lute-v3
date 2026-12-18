@@ -218,6 +218,62 @@ def test_bulk_update(client, spanish):
     assert client.get(f"/api/v1/terms/{ids[0]}").json["status"] == 99
 
 
+@pytest.mark.usefixtures("empty_db")
+def test_bulk_delete(client, spanish):
+    "The terms are deleted; repeated ids are fine."
+    gato = _term_id(client, spanish, "gato")
+    perro = _term_id(client, spanish, "perro")
+    keep = _term_id(client, spanish, "pez")
+    response = client.post(
+        "/api/v1/terms/bulk-delete", json={"ids": [gato, perro, gato]}
+    )
+    assert response.status_code == 204
+    assert_problem(client.get(f"/api/v1/terms/{gato}"), 404)
+    assert_problem(client.get(f"/api/v1/terms/{perro}"), 404)
+    assert client.get(f"/api/v1/terms/{keep}").status_code == 200
+
+
+@pytest.mark.usefixtures("empty_db")
+def test_bulk_delete_term_and_parent(client, spanish):
+    "A term and its parent can go together."
+    gatos = _term_id(client, spanish, "gatos", parents=["gato"])
+    gato = client.get(f"/api/v1/terms/lookup?languageId={spanish.id}&text=gato").json
+    response = client.post(
+        "/api/v1/terms/bulk-delete", json={"ids": [gato["id"], gatos]}
+    )
+    assert response.status_code == 204
+    assert _list(client)["totalCount"] == 0
+
+
+@pytest.mark.usefixtures("empty_db")
+def test_bulk_delete_with_missing_term_deletes_nothing(client, spanish):
+    "One missing id is a 404."
+    gato = _term_id(client, spanish, "gato")
+    response = client.post("/api/v1/terms/bulk-delete", json={"ids": [gato, 9999]})
+    assert_problem(response, 404)
+    assert client.get(f"/api/v1/terms/{gato}").status_code == 200
+
+
+@pytest.mark.parametrize(
+    "body", [{}, {"ids": []}, {"ids": ["1"]}, {"ids": [0]}, {"ids": 1}]
+)
+def test_bulk_delete_validation(client, body):
+    "A list of ids is required."
+    response = client.post("/api/v1/terms/bulk-delete", json=body)
+    assert_problem(response, 422)
+    assert any(field.startswith("ids") for _, field in problem_fields(response))
+
+
+@pytest.mark.usefixtures("empty_db")
+def test_bulk_delete_refreshes_the_book_stats(client, spanish):
+    "The deleted terms are unknown again."
+    book_id = _book_id(spanish, "Hola gato.")
+    gato = _term_id(client, spanish, "gato", status=99)
+    assert _stats_counts(client, book_id) == {0: 1, 99: 1}
+    client.post("/api/v1/terms/bulk-delete", json={"ids": [gato]})
+    assert _stats_counts(client, book_id) == {0: 2}
+
+
 ## Book stats
 
 
