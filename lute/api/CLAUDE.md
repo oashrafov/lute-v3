@@ -136,3 +136,8 @@ Details:
   `include-name = "METHOD /path"` and a comment saying why. Separate
   `include-path`/`include-method` keys are OR-ed together, so they
   select more operations than you mean.
+- CI runs with `--checks all`, which overrides a check's `enabled =
+  false` in an operation entry. To allow a response a check rejects,
+  list it in that check's `expected-statuses` instead (e.g.
+  `checks.negative_data_rejection.expected-statuses` with the default
+  statuses plus the one to allow).
