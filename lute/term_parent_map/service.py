@@ -32,8 +32,8 @@ class Service:
             .filter(Term.language_id == lgid, Term.token_count == 1)
             .all()
         )
-        known_terms_lc = [word[0] for word in known_terms_lc]
+        known_terms_lc = {word[0] for word in known_terms_lc}
 
-        newtoks = [t for t in unique_lcase_toks if t not in known_terms_lc]
+        newtoks = sorted(t for t in unique_lcase_toks if t not in known_terms_lc)
         with open(outfile, "w", encoding="utf-8") as f:
             f.write("\n".join(newtoks))

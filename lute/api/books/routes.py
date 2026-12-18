@@ -2,8 +2,9 @@
 
 import os
 import json
+import tempfile
 
-from flask import current_app, send_file
+from flask import Response, current_app, send_file
 from flask_smorest import abort
 
 from lute.db import db
@@ -18,6 +19,7 @@ from lute.book.forms import ALLOWED_AUDIO_EXTENSIONS
 from lute.book.stats import Service as StatsService
 from lute.read.service import Service as ReadService
 from lute.read.render.service import Service as RenderService
+from lute.term_parent_map.service import Service as TermParentMapService
 from lute.api.blueprint import api_blueprint
 from lute.api.languages.routes import get_language_or_404
 from lute.api.schemas.common import text_direction
@@ -61,6 +63,11 @@ def _text_or_404(book, page_num):
     if page_num > book.page_count:
         abort(404, message=f"Book {book.id} has {book.page_count} pages.")
     return book.texts[page_num - 1]
+
+
+def _supported_or_409(book):
+    if not book.is_supported:
+        abort(409, message=f"The {book.language.parser_type} parser isn't available.")
 
 
 def _current_page(book):
@@ -254,6 +261,31 @@ def get_book_stats(book_id):
     ]
 
 
+@bp.route("/<id:bookId>/unknown-terms", methods=["GET"])
+@bp.response(200, {"type": "string"}, content_type="text/plain")
+@bp.alt_response(404, response="NOT_FOUND")
+@bp.alt_response(409, response="CONFLICT")
+def export_unknown_terms(book_id):
+    "The book's words that aren't saved terms, lowercase, sorted, one per line."
+    book = get_book_or_404(book_id)
+    _supported_or_409(book)
+    temppath = current_app.env_config.temppath
+    os.makedirs(temppath, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=temppath, suffix=".txt", delete=False) as f:
+        pass
+    try:
+        TermParentMapService(db.session).export_unknown_terms(book, f.name)
+        with open(f.name, encoding="utf-8") as exported:
+            content = exported.read()
+    finally:
+        os.remove(f.name)
+    return Response(
+        content,
+        mimetype="text/plain",
+        headers={"Content-Disposition": "attachment; filename=unknown_terms.txt"},
+    )
+
+
 ## Audio
 
 
@@ -300,12 +332,6 @@ def delete_audio(book_id):
 
 
 ## Pages
-
-
-def _supported_or_409(book):
-    "Abort with 409 if the book's language can't be parsed here."
-    if not book.is_supported:
-        abort(409, message=f"The {book.language.parser_type} parser isn't available.")
 
 
 def _rendered_page(book, text):

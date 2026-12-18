@@ -1081,6 +1081,48 @@
         }
       ]
     },
+    "/books/{bookId}/unknown-terms": {
+      "get": {
+        "responses": {
+          "409": {
+            "$ref": "#/components/responses/CONFLICT"
+          },
+          "404": {
+            "$ref": "#/components/responses/NOT_FOUND"
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/DEFAULT_ERROR"
+          }
+        },
+        "summary": "The book's words that aren't saved terms, lowercase, sorted, one per line.",
+        "tags": [
+          "Books"
+        ]
+      },
+      "parameters": [
+        {
+          "in": "path",
+          "name": "bookId",
+          "required": true,
+          "schema": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 9223372036854775807
+          }
+        }
+      ]
+    },
     "/books/{bookId}/audio": {
       "get": {
         "responses": {

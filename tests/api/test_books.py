@@ -468,6 +468,27 @@ def test_marking_the_rest_known_refreshes_the_language_stats(client, spanish):
     assert _stats_counts(client, other_id) == {0: 1, 99: 1}
 
 
+@pytest.mark.usefixtures("empty_db")
+def test_export_unknown_terms(client, spanish):
+    "The book's words without a term, lowercase, sorted, one per line."
+    book_id = _book_id(client, spanish, text="Hola amigo.\n---\nAdiós Hola.")
+    client.post("/api/v1/terms", json={"languageId": spanish.id, "text": "hola"})
+    response = client.get(f"/api/v1/books/{book_id}/unknown-terms")
+    assert response.status_code == 200
+    assert response.mimetype == "text/plain"
+    assert "attachment" in response.headers["Content-Disposition"]
+    assert response.get_data(as_text=True) == "adiós\namigo"
+
+
+@pytest.mark.usefixtures("empty_db")
+def test_export_unknown_terms_errors(client, spanish, monkeypatch):
+    "A missing book is a 404; a book Lute can't parse is a 409."
+    book_id = _book_id(client, spanish)
+    assert_problem(client.get(f"/api/v1/books/{book_id + 1}/unknown-terms"), 404)
+    monkeypatch.setattr(Book, "is_supported", property(lambda _book: False))
+    assert_problem(client.get(f"/api/v1/books/{book_id}/unknown-terms"), 409)
+
+
 ## Page editing
 
 
