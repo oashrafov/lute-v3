@@ -7,6 +7,7 @@ from lute.api.schemas.common import (
     LocalDateTime,
     OutSchema,
     count_field,
+    http_url_field,
     status_field,
 )
 from lute.settings.hotkey_data import hotkey_descriptions
@@ -122,10 +123,7 @@ class SettingsUpdateIn(JsonInSchema):
     backup_count = fields.Integer(validate=validate.Range(min=1))
     should_auto_backup = fields.Boolean()
     use_ankiconnect = fields.Boolean()
-    ankiconnect_url = fields.String(
-        validate=validate.URL(schemes={"http", "https"}, require_tld=False),
-        metadata={"description": 'e.g. "http://127.0.0.1:8765".'},
-    )
+    ankiconnect_url = http_url_field(description='e.g. "http://127.0.0.1:8765".')
 
 
 class MecabPathIn(JsonInSchema):

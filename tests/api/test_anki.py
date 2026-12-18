@@ -236,6 +236,8 @@ def test_cards_of_missing_terms_is_404(client, spanish):
         ({"termIds": [0]}, "termIds.0"),
         ({"baseUrl": "localhost"}, "baseUrl"),
         ({"baseUrl": "ftp://localhost/api/v1"}, "baseUrl"),
+        ({"baseUrl": "http://"}, "baseUrl"),
+        ({"baseUrl": "http://localhost?"}, "baseUrl"),
         ({"sentences": [{"termId": 1}]}, "sentences.0.sentence"),
         ({"deckNames": "Spanish"}, "deckNames"),
         ({"noteTypes": {"Basic": "Front"}}, "noteTypes.Basic.value"),

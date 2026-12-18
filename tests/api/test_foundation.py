@@ -3,14 +3,16 @@ Api foundation: problem details errors, the OpenAPI document,
 cross-origin rules.
 """
 
+import re
+
 import pytest
 from flask import Flask
-from marshmallow import fields
+from marshmallow import ValidationError, fields
 from werkzeug.exceptions import BadRequest
 
 from lute.api.blueprint import api_blueprint
 from lute.api.errors import LuteApi, validation_errors
-from lute.api.schemas.common import InSchema
+from lute.api.schemas.common import HTTP_URL_PATTERN, InSchema, validate_http_url
 from tests.api.utils import PROBLEM, assert_problem
 
 
@@ -207,6 +209,56 @@ def test_response_properties_are_all_required(spec):
         schema = schemas[name]
         props = set(schema.get("properties", {}).keys())
         assert props == set(schema.get("required", [])), name
+
+
+def test_length_keywords_fit_the_type(spec):
+    "Objects have minProperties/maxProperties, not string lengths."
+    found = []
+
+    def visit(node, path):
+        if isinstance(node, dict):
+            if node.get("type") == "object" and (
+                "minLength" in node or "maxLength" in node
+            ):
+                found.append(path)
+            for k, v in node.items():
+                visit(v, f"{path}/{k}")
+        elif isinstance(node, list):
+            for i, v in enumerate(node):
+                visit(v, f"{path}/{i}")
+
+    visit(spec, "")
+    assert not found
+    mapping = spec["components"]["schemas"]["AnkiSpecCreate"]["properties"][
+        "fieldMapping"
+    ]
+    assert mapping["minProperties"] == 1
+
+
+@pytest.mark.parametrize(
+    "url,ok",
+    [
+        ("http://localhost:5001/api/v1", True),
+        ("https://127.0.0.1:8765", True),
+        ("http://lute.example.com/a%20b?c=d#e", True),
+        ("http://", False),
+        ("http://localhost#", False),
+        ("https://\u00cf", False),
+        ("http://a b", False),
+        ("http://localhost/\n", False),
+        ("ftp://localhost", False),
+    ],
+)
+def test_http_urls_are_checked_as_documented(url, ok):
+    "The api accepts exactly the urls that match the documented pattern."
+    matches = re.fullmatch(HTTP_URL_PATTERN, url) is not None
+    assert matches == ok
+    try:
+        validate_http_url(url)
+        accepted = True
+    except ValidationError:
+        accepted = False
+    assert accepted == ok
 
 
 def test_errors_are_documented_as_problem_details(spec):

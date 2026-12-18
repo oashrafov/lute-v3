@@ -12,6 +12,8 @@ Conventions:
   non-optional generated types.
 """
 
+import re
+
 from marshmallow import EXCLUDE, Schema, ValidationError, fields, pre_load, validate
 
 # SQLite integers are signed 64 bit: larger values can't be bound.
@@ -156,6 +158,41 @@ def count_field(**kwargs):
 def status_field(**kwargs):
     "A term status."
     return fields.Integer(validate=validate.OneOf(STATUSES), **kwargs)
+
+
+_LABEL = r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+_HOST = (
+    r"(?:[0-9]{1,3}(?:\.[0-9]{1,3}){3}"
+    rf"|(?:{_LABEL}\.)+[A-Za-z0-9][A-Za-z0-9-]{{0,61}}[A-Za-z0-9]"
+    rf"|{_LABEL})"
+)
+_URL_CHAR = r"(?:[A-Za-z0-9\-._~!$&'()*+,;=:@]|%[0-9A-Fa-f]{2})"
+
+# An http(s) url, in the spec and as the api checks it, so they agree.
+# ASCII only (a valid RFC 3986 uri): a host name, IPv4 address or
+# localhost, an optional port, then a path, query and fragment.  Not
+# a lone "?" or "#" after the host.
+HTTP_URL_PATTERN = (
+    rf"^https?://{_HOST}(?::[0-9]{{1,5}})?(?![?#]$)"
+    rf"(?:/(?:{_URL_CHAR}|/)*)?"
+    rf"(?:\?(?:{_URL_CHAR}|[/?])*)?"
+    rf"(?:#(?:{_URL_CHAR}|[/?])*)?$"
+)
+_HTTP_URL = re.compile(HTTP_URL_PATTERN)
+
+
+def validate_http_url(value):
+    "Raises unless value is an http(s) url (HTTP_URL_PATTERN)."
+    if not _HTTP_URL.fullmatch(value):
+        raise ValidationError("Not a valid URL.")
+
+
+def http_url_field(description=None, **kwargs):
+    "An http(s) url, such as a url the browser reaches."
+    metadata = {"format": "uri", "pattern": HTTP_URL_PATTERN}
+    if description:
+        metadata["description"] = description
+    return fields.String(validate=validate_http_url, metadata=metadata, **kwargs)
 
 
 def text_direction_field(**kwargs):

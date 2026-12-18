@@ -14,6 +14,7 @@ from apispec.ext.marshmallow import MarshmallowPlugin
 from apispec.ext.marshmallow.common import resolve_schema_cls
 from flask import request
 from flask_smorest.spec.plugins import FlaskPlugin
+from marshmallow import fields
 from werkzeug.routing import IntegerConverter
 
 from lute.api.errors import (
@@ -80,6 +81,22 @@ def _schema_name(schema):
         if name.endswith(suffix) and len(name) > len(suffix):
             return name[: -len(suffix)]
     return name
+
+
+def _dict_length(_converter, field, ret):
+    """
+    Document a Length validator on a Dict field as minProperties and
+    maxProperties: apispec writes minLength and maxLength, which only
+    apply to strings.
+    """
+    if isinstance(field, fields.Dict):
+        for string_key, object_key in (
+            ("minLength", "minProperties"),
+            ("maxLength", "maxProperties"),
+        ):
+            if string_key in ret:
+                ret[object_key] = ret.pop(string_key)
+    return {}
 
 
 def _nullable_ref(_converter, field, ret):
@@ -165,6 +182,7 @@ def init_api(app):
         },
     )
     ma_plugin.converter.add_attribute_function(_nullable_ref)
+    ma_plugin.converter.add_attribute_function(_dict_length)
     api.register_converter(IdConverter, _id_param_schema)
     for blp in _blueprints():
         api.register_blueprint(blp)

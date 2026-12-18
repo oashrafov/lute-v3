@@ -140,6 +140,8 @@ def test_mecab_path_can_be_cleared(client):
         ({"showStreakOnHome": 1}, "showStreakOnHome"),
         ({"ankiconnectUrl": ""}, "ankiconnectUrl"),
         ({"ankiconnectUrl": "ftp://localhost:8765"}, "ankiconnectUrl"),
+        ({"ankiconnectUrl": "http://"}, "ankiconnectUrl"),
+        ({"ankiconnectUrl": "http://\u00cf:8765"}, "ankiconnectUrl"),
         ({"mecabPath": "a\x00b"}, "mecabPath"),
         ({"backupDirectory": "/tmp/\x00"}, "backupDirectory"),
         ({"theme": "dark"}, "theme"),

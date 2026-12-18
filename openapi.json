@@ -2960,6 +2960,8 @@
           },
           "ankiconnectUrl": {
             "type": "string",
+            "format": "uri",
+            "pattern": "^https?://(?:[0-9]{1,3}(?:\\.[0-9]{1,3}){3}|(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)+[A-Za-z0-9][A-Za-z0-9-]{0,61}[A-Za-z0-9]|[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)(?::[0-9]{1,5})?(?![?#]$)(?:/(?:(?:[A-Za-z0-9\\-._~!$&'()*+,;=:@]|%[0-9A-Fa-f]{2})|/)*)?(?:\\?(?:(?:[A-Za-z0-9\\-._~!$&'()*+,;=:@]|%[0-9A-Fa-f]{2})|[/?])*)?(?:#(?:(?:[A-Za-z0-9\\-._~!$&'()*+,;=:@]|%[0-9A-Fa-f]{2})|[/?])*)?$",
             "description": "e.g. \"http://127.0.0.1:8765\"."
           }
         },
@@ -4910,12 +4912,12 @@
           },
           "fieldMapping": {
             "type": "object",
-            "minLength": 1,
             "description": "Note field to its value, e.g. {\"Front\": \"{ term }\"}.",
             "additionalProperties": {
               "type": "string",
               "maxLength": 1000
-            }
+            },
+            "minProperties": 1
           },
           "criteria": {
             "type": "string",
@@ -4956,12 +4958,12 @@
           },
           "fieldMapping": {
             "type": "object",
-            "minLength": 1,
             "description": "Note field to its value, e.g. {\"Front\": \"{ term }\"}. Field names are at most 200 characters, and not blank.",
             "additionalProperties": {
               "type": "string",
               "maxLength": 1000
-            }
+            },
+            "minProperties": 1
           },
           "criteria": {
             "type": "string",
@@ -5075,6 +5077,8 @@
           },
           "baseUrl": {
             "type": "string",
+            "format": "uri",
+            "pattern": "^https?://(?:[0-9]{1,3}(?:\\.[0-9]{1,3}){3}|(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)+[A-Za-z0-9][A-Za-z0-9-]{0,61}[A-Za-z0-9]|[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)(?::[0-9]{1,5})?(?![?#]$)(?:/(?:(?:[A-Za-z0-9\\-._~!$&'()*+,;=:@]|%[0-9A-Fa-f]{2})|/)*)?(?:\\?(?:(?:[A-Za-z0-9\\-._~!$&'()*+,;=:@]|%[0-9A-Fa-f]{2})|[/?])*)?(?:#(?:(?:[A-Za-z0-9\\-._~!$&'()*+,;=:@]|%[0-9A-Fa-f]{2})|[/?])*)?$",
             "description": "Url of this api as the browser reaches it, e.g. \"http://localhost:5173/api/v1\": Anki downloads term images from it."
           }
         },

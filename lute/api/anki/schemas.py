@@ -2,7 +2,7 @@
 
 from marshmallow import fields, validate
 
-from lute.api.schemas.common import JsonInSchema, OutSchema, id_field
+from lute.api.schemas.common import JsonInSchema, OutSchema, http_url_field, id_field
 
 _NOT_BLANK = validate.Regexp(r"^\s*\S", error="Must not be blank.")
 _NAME = [validate.Length(max=200), _NOT_BLANK]
@@ -113,13 +113,10 @@ class AnkiCardsIn(AnkiCollectionIn):
             "sentence it is used in."
         },
     )
-    base_url = fields.String(
+    base_url = http_url_field(
         required=True,
-        validate=validate.URL(schemes={"http", "https"}, require_tld=False),
-        metadata={
-            "description": "Url of this api as the browser reaches it, e.g. "
-            '"http://localhost:5173/api/v1": Anki downloads term images from it.'
-        },
+        description="Url of this api as the browser reaches it, e.g. "
+        '"http://localhost:5173/api/v1": Anki downloads term images from it.',
     )
 
 
