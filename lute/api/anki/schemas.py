@@ -118,7 +118,7 @@ class AnkiCardsIn(AnkiCollectionIn):
         validate=validate.URL(schemes={"http", "https"}, require_tld=False),
         metadata={
             "description": "Url of this api as the browser reaches it, e.g. "
-            '"http://localhost:5173/api": Anki downloads term images from it.'
+            '"http://localhost:5173/api/v1": Anki downloads term images from it.'
         },
     )
 

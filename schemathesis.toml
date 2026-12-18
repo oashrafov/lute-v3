@@ -1,6 +1,6 @@
 # Contract tests of the api, run in CI (.github/workflows/api.yml):
 #
-#   schemathesis run http://localhost:5001/api/openapi.json --checks all
+#   schemathesis run http://localhost:5001/api/v1/openapi.json --checks all
 #
 # Exceptions to the checks, for behaviour the OpenAPI schema can't
 # express.  Each entry names one operation: separate include-path and

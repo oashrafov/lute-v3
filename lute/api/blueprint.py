@@ -7,6 +7,8 @@ import flask_smorest
 from webargs.flaskparser import FlaskParser
 from webargs.multidictproxy import MultiDictProxy
 
+from lute.api.versions import API_V1_PREFIX
+
 # Invalid query, path or header parameters are a bad request (400).
 # Invalid bodies are 422, flask-smorest's default.
 _PARAMETER_LOCATIONS = ("query", "querystring", "path", "view_args", "headers")
@@ -62,9 +64,9 @@ def _parameter_errors_are_400(arguments):
 
 def api_blueprint(name, import_name, url_prefix, **kwargs):
     """
-    flask-smorest Blueprint mounted under /api.
+    flask-smorest Blueprint mounted under /api/v1.
 
-    Routes are documented relative to /api (the spec's server url).
+    Routes are documented relative to /api/v1 (the spec's server url).
 
     The name is the OpenAPI tag.  Capitalize it ("Books"): Lute's html
     blueprints use the lowercase names.
@@ -80,7 +82,7 @@ def api_blueprint(name, import_name, url_prefix, **kwargs):
     multipart/form-data body of fields and files.
     """
     blp = flask_smorest.Blueprint(
-        name, import_name, url_prefix=f"/api{url_prefix}", **kwargs
+        name, import_name, url_prefix=f"{API_V1_PREFIX}{url_prefix}", **kwargs
     )
     blp.ARGUMENTS_PARSER = _PARSER
     blp.DEFAULT_LOCATION_CONTENT_TYPE_MAPPING = _CONTENT_TYPES

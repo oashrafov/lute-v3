@@ -17,9 +17,18 @@ from tests.api.utils import PROBLEM, assert_problem
 ## Errors
 
 
-def test_unknown_api_route_is_problem_404(client):
-    "Unknown api route is problem 404."
-    assert_problem(client.get("/api/no/such/thing"), 404)
+@pytest.mark.parametrize(
+    "path", ["/api/no/such/thing", "/api/v1/no/such/thing", "/api/v9/books"]
+)
+def test_unknown_api_route_is_problem_404(client, path):
+    "Unknown api route, or major, is problem 404."
+    assert_problem(client.get(path), 404)
+
+
+def test_unversioned_paths_are_not_served(client):
+    "Resources are only under a major's base path."
+    assert_problem(client.get("/api/books"), 404)
+    assert_problem(client.get("/api/openapi.json"), 404)
 
 
 def test_non_api_404_is_still_html(client):
@@ -95,14 +104,14 @@ def test_invalid_parameters_are_400_and_invalid_bodies_422():
 
     api.register_blueprint(blp)
     client = app.test_client()
-    assert client.get("/api/test/query?count=1").status_code == 204
-    assert_problem(client.get("/api/test/query?count=x"), 400)
-    assert_problem(client.post("/api/test/body", json={"count": "x"}), 422)
+    assert client.get("/api/v1/test/query?count=1").status_code == 204
+    assert_problem(client.get("/api/v1/test/query?count=x"), 400)
+    assert_problem(client.post("/api/v1/test/body", json={"count": "x"}), 422)
 
     paths = api.spec.to_dict()["paths"]
-    query_responses = paths["/api/test/query"]["get"]["responses"]
+    query_responses = paths["/api/v1/test/query"]["get"]["responses"]
     assert "400" in query_responses and "422" not in query_responses
-    body_responses = paths["/api/test/body"]["post"]["responses"]
+    body_responses = paths["/api/v1/test/body"]["post"]["responses"]
     assert "422" in body_responses and "400" not in body_responses
 
 
@@ -138,7 +147,7 @@ def test_validation_messages_are_flattened_by_location():
 @pytest.fixture(name="spec")
 def fixture_spec(client):
     "The served OpenAPI document."
-    response = client.get("/api/openapi.json")
+    response = client.get("/api/v1/openapi.json")
     assert response.status_code == 200
     return response.json
 
@@ -151,13 +160,13 @@ def test_spec_has_only_api_schemas(spec):
 def test_out_of_range_ids_are_404(client):
     "Ids beyond SQLite's integer range don't reach the database."
     for bad in ["0", "9223372036854775808", "-1"]:
-        assert_problem(client.get(f"/api/languages/{bad}"), 404)
+        assert_problem(client.get(f"/api/v1/languages/{bad}"), 404)
 
 
 def test_spec_paths_are_relative_to_the_api_server(spec):
-    "Clients use /api as the base url."
+    "Clients use /api/v1 as the base url."
     assert spec["openapi"] == "3.0.3"
-    assert spec["servers"] == [{"url": "/api"}]
+    assert spec["servers"] == [{"url": "/api/v1"}]
     for path in spec["paths"]:
         assert not path.startswith("/api/"), path
 
@@ -216,10 +225,10 @@ def test_errors_are_documented_as_problem_details(spec):
 def test_no_cors_headers(client, origin):
     "The api is same-origin only: no origin may read it from another."
     preflight = client.options(
-        "/api/openapi.json",
+        "/api/v1/openapi.json",
         headers={"Origin": origin, "Access-Control-Request-Method": "GET"},
     )
-    response = client.get("/api/openapi.json", headers={"Origin": origin})
+    response = client.get("/api/v1/openapi.json", headers={"Origin": origin})
     for r in (preflight, response):
         assert not [h for h in r.headers.keys() if h.startswith("Access-Control-")]
 
@@ -247,4 +256,4 @@ def test_cross_site_writes_are_rejected(client, headers, blocked):
 def test_cross_site_reads_are_not_rejected(client):
     "Cross site reads are not rejected."
     headers = {"Sec-Fetch-Site": "cross-site", "Origin": "https://evil.test"}
-    assert client.get("/api/openapi.json", headers=headers).status_code == 200
+    assert client.get("/api/v1/openapi.json", headers=headers).status_code == 200

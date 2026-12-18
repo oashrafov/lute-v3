@@ -11,7 +11,7 @@ from werkzeug.exceptions import HTTPException
 
 from lute.api.schemas.common import ProblemOut
 
-API_PREFIX = "/api"
+API_ROOT = "/api"
 PROBLEM_CONTENT_TYPE = "application/problem+json"
 
 # webargs location names to the names used in errors[].location.
@@ -20,7 +20,7 @@ _LOCATIONS = {"querystring": "query", "view_args": "path", "multipart": "form"}
 
 def is_api_request():
     "True if the current request is for the api."
-    return request.path == API_PREFIX or request.path.startswith(API_PREFIX + "/")
+    return request.path == API_ROOT or request.path.startswith(API_ROOT + "/")
 
 
 def problem_response(status, detail=None, errors=None, headers=None):

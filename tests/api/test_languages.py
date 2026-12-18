@@ -20,7 +20,7 @@ def test_list_languages_with_counts(client, spanish, english):
     db.session.add(terms[0])
     db.session.commit()
 
-    body = client.get("/api/languages").json
+    body = client.get("/api/v1/languages").json
     assert body == [
         {
             "id": english.id,
@@ -41,7 +41,7 @@ def test_list_languages_with_counts(client, spanish, english):
 
 def test_get_language(client, spanish):
     "Saved language with its dictionaries."
-    body = client.get(f"/api/languages/{spanish.id}").json
+    body = client.get(f"/api/v1/languages/{spanish.id}").json
     assert body["id"] == spanish.id
     assert body["name"] == "Spanish"
     assert body["parserType"] == "spacedel"
@@ -62,20 +62,20 @@ def test_get_language(client, spanish):
 
 def test_get_missing_language_is_404(client):
     "No such language."
-    assert_problem(client.get("/api/languages/9999"), 404)
+    assert_problem(client.get("/api/v1/languages/9999"), 404)
 
 
 @pytest.mark.usefixtures("empty_db", "spanish")
 def test_presets_exclude_existing_languages(client):
     "Spanish is already added."
-    names = client.get("/api/languages/presets").json
+    names = client.get("/api/v1/languages/presets").json
     assert "English" in names
     assert "Spanish" not in names
 
 
 def test_get_preset(client):
     "Settings of a predefined language; no ids, it isn't saved."
-    body = client.get("/api/languages/presets/English").json
+    body = client.get("/api/v1/languages/presets/English").json
     assert body["name"] == "English"
     assert "id" not in body
     assert all(d["id"] is None for d in body["dictionaries"])
@@ -83,12 +83,12 @@ def test_get_preset(client):
 
 def test_get_unknown_preset_is_404(client):
     "No such preset."
-    assert_problem(client.get("/api/languages/presets/Klingon"), 404)
+    assert_problem(client.get("/api/v1/languages/presets/Klingon"), 404)
 
 
 def test_defaults(client):
     "Domain defaults for a new language."
-    body = client.get("/api/languages/defaults").json
+    body = client.get("/api/v1/languages/defaults").json
     assert body["name"] == ""
     assert body["parserType"] == "spacedel"
     assert body["dictionaries"] == []
@@ -96,7 +96,7 @@ def test_defaults(client):
 
 def test_parsers(client):
     "Parsers available here."
-    body = client.get("/api/languages/parsers").json
+    body = client.get("/api/v1/languages/parsers").json
     assert {"type": "spacedel", "name": "Space Delimited"} in body
 
 
@@ -104,7 +104,7 @@ def test_parsers(client):
 
 
 def _load_preset(client, name, **body):
-    return client.post(f"/api/languages/presets/{name}", json=body)
+    return client.post(f"/api/v1/languages/presets/{name}", json=body)
 
 
 @pytest.mark.usefixtures("empty_db")
@@ -113,7 +113,7 @@ def test_load_preset_with_stories(client):
     response = _load_preset(client, "Spanish")
     assert response.status_code == 201
     assert response.json["name"] == "Spanish"
-    listed = client.get("/api/languages").json
+    listed = client.get("/api/v1/languages").json
     assert listed[0]["id"] == response.json["id"]
     assert listed[0]["bookCount"] > 0
 
@@ -123,15 +123,15 @@ def test_load_preset_without_stories(client):
     "Adds only the language."
     response = _load_preset(client, "Spanish", loadStories=False)
     assert response.status_code == 201
-    assert client.get("/api/languages").json[0]["bookCount"] == 0
+    assert client.get("/api/v1/languages").json[0]["bookCount"] == 0
 
 
 @pytest.mark.usefixtures("empty_db")
 def test_load_preset_without_a_body(client):
     "The stories are loaded by default."
-    response = client.post("/api/languages/presets/Spanish")
+    response = client.post("/api/v1/languages/presets/Spanish")
     assert response.status_code == 201
-    assert client.get("/api/languages").json[0]["bookCount"] > 0
+    assert client.get("/api/v1/languages").json[0]["bookCount"] > 0
 
 
 def test_load_unknown_preset_is_404(client):
@@ -171,7 +171,7 @@ _DICTIONARIES = [_dictionary("terms"), _dictionary("sentences")]
 
 def _saved_dictionaries(client, language):
     "The language's dictionaries as input: without the read-only fields."
-    dicts = client.get(f"/api/languages/{language.id}").json["dictionaries"]
+    dicts = client.get(f"/api/v1/languages/{language.id}").json["dictionaries"]
     return [
         {k: v for k, v in d.items() if k not in ("hostname", "label")} for d in dicts
     ]
@@ -181,7 +181,7 @@ def _create(client, **fields):
     "POST a new language, return the response."
     body = {"name": "Klingon", "dictionaries": _DICTIONARIES}
     body.update(fields)
-    return client.post("/api/languages", json=body)
+    return client.post("/api/v1/languages", json=body)
 
 
 @pytest.mark.usefixtures("empty_db")
@@ -205,7 +205,7 @@ def test_create_language(client):
     )
     assert response.status_code == 201, response.json
     body = response.json
-    assert client.get(f"/api/languages/{body['id']}").json == body
+    assert client.get(f"/api/v1/languages/{body['id']}").json == body
     assert {k: v for k, v in body.items() if k not in ("id", "dictionaries")} == {
         "name": "Klingon",
         "showPronunciation": True,
@@ -231,7 +231,7 @@ def test_create_language(client):
 @pytest.mark.usefixtures("empty_db")
 def test_create_language_with_defaults(client):
     "Settings that aren't given are the defaults of a new language."
-    defaults = client.get("/api/languages/defaults").json
+    defaults = client.get("/api/v1/languages/defaults").json
     response = _create(client)
     assert response.status_code == 201, response.json
     expected = {k: v for k, v in defaults.items() if k not in ("name", "dictionaries")}
@@ -256,9 +256,9 @@ def test_create_language_ignores_dictionary_ids(client, spanish):
     assert response.status_code == 201, response.json
     new_ids = {d["id"] for d in response.json["dictionaries"]}
     assert new_ids.isdisjoint({d["id"] for d in spanish_dicts})
-    assert len(client.get(f"/api/languages/{spanish.id}").json["dictionaries"]) == len(
-        spanish_dicts
-    )
+    assert len(
+        client.get(f"/api/v1/languages/{spanish.id}").json["dictionaries"]
+    ) == len(spanish_dicts)
 
 
 def test_create_existing_language_is_409(client, spanish):
@@ -313,7 +313,7 @@ def test_create_language_validation(client, fields, field):
     response = _create(client, **fields)
     assert_problem(response, 422)
     assert ("json", field) in problem_fields(response)
-    assert client.get("/api/languages").json == []
+    assert client.get("/api/v1/languages").json == []
 
 
 @pytest.mark.usefixtures("empty_db")
@@ -322,16 +322,16 @@ def test_create_language_its_parser_cannot_use_is_422(client):
     response = _create(client, parserType="classicalchinese", wordCharacters="")
     assert_problem(response, 422)
     assert problem_fields(response) == {("json", "wordCharacters")}
-    assert client.get("/api/languages").json == []
+    assert client.get("/api/v1/languages").json == []
 
 
 def test_update_language_its_parser_cannot_use_is_422(client, classical_chinese):
     "Nothing is saved."
-    before = client.get(f"/api/languages/{classical_chinese.id}").json
+    before = client.get(f"/api/v1/languages/{classical_chinese.id}").json
     response = _update(client, classical_chinese.id, wordCharacters="")
     assert_problem(response, 422)
     assert problem_fields(response) == {("json", "wordCharacters")}
-    assert client.get(f"/api/languages/{classical_chinese.id}").json == before
+    assert client.get(f"/api/v1/languages/{classical_chinese.id}").json == before
 
 
 @pytest.mark.parametrize("missing", ["name", "dictionaries"])
@@ -339,28 +339,28 @@ def test_create_language_requires(client, missing):
     "The name and the dictionaries are required."
     body = {"name": "Klingon", "dictionaries": _DICTIONARIES}
     del body[missing]
-    response = client.post("/api/languages", json=body)
+    response = client.post("/api/v1/languages", json=body)
     assert_problem(response, 422)
     assert ("json", missing) in problem_fields(response)
 
 
 def _update(client, language_id, **fields):
-    return client.patch(f"/api/languages/{language_id}", json=fields)
+    return client.patch(f"/api/v1/languages/{language_id}", json=fields)
 
 
 def test_update_language(client, spanish):
     "Only the given fields change."
-    before = client.get(f"/api/languages/{spanish.id}").json
+    before = client.get(f"/api/v1/languages/{spanish.id}").json
     response = _update(client, spanish.id, name="Español", textDirection="rtl")
     assert response.status_code == 200, response.json
     assert response.json == {**before, "name": "Español", "textDirection": "rtl"}
-    assert client.get(f"/api/languages/{spanish.id}").json == response.json
+    assert client.get(f"/api/v1/languages/{spanish.id}").json == response.json
 
 
 def test_update_language_with_no_changes(client, spanish):
     "An empty body changes nothing."
-    before = client.get(f"/api/languages/{spanish.id}").json
-    response = client.patch(f"/api/languages/{spanish.id}")
+    before = client.get(f"/api/v1/languages/{spanish.id}").json
+    response = client.patch(f"/api/v1/languages/{spanish.id}")
     assert response.status_code == 200, response.json
     assert response.json == before
 
@@ -430,8 +430,8 @@ def test_update_language_refreshes_its_book_stats(client, spanish, english):
     english_book = make_book("Hi", "Hi.", english)
     db.session.add_all([spanish_book, english_book])
     db.session.commit()
-    client.get(f"/api/books/{spanish_book.id}/stats")
-    client.get(f"/api/books/{english_book.id}/stats")
+    client.get(f"/api/v1/books/{spanish_book.id}/stats")
+    client.get(f"/api/v1/books/{english_book.id}/stats")
 
     assert _update(client, spanish.id, wordCharacters="a-z").status_code == 200
     saved = {s.BkID for s in db.session.query(BookStats).all()}
@@ -451,17 +451,17 @@ def test_delete_language(client, spanish, english):
     repo.set_value("current_language_id", spanish.id)
     db.session.commit()
 
-    response = client.delete(f"/api/languages/{spanish.id}")
+    response = client.delete(f"/api/v1/languages/{spanish.id}")
     assert response.status_code == 204
     assert response.data == b""
-    assert_problem(client.get(f"/api/languages/{spanish.id}"), 404)
-    assert [(l["name"], l["bookCount"]) for l in client.get("/api/languages").json] == [
-        ("English", 1)
-    ]
-    assert [t["text"] for t in client.get("/api/terms").json["data"]] == ["cat"]
+    assert_problem(client.get(f"/api/v1/languages/{spanish.id}"), 404)
+    assert [
+        (l["name"], l["bookCount"]) for l in client.get("/api/v1/languages").json
+    ] == [("English", 1)]
+    assert [t["text"] for t in client.get("/api/v1/terms").json["data"]] == ["cat"]
     assert repo.get_value("current_language_id") == "0"
 
 
 def test_delete_missing_language_is_404(client):
     "No such language."
-    assert_problem(client.delete("/api/languages/99999"), 404)
+    assert_problem(client.delete("/api/v1/languages/99999"), 404)

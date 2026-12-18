@@ -12,7 +12,7 @@ Conventions:
   non-optional generated types.
 """
 
-from marshmallow import Schema, ValidationError, fields, pre_load, validate
+from marshmallow import EXCLUDE, Schema, ValidationError, fields, pre_load, validate
 
 # SQLite integers are signed 64 bit: larger values can't be bound.
 SQLITE_MAX_INT = 2**63 - 1
@@ -113,7 +113,16 @@ class OutSchema(CamelSchema):
 
     Every field is required, so that it is documented as always
     present.  Use allow_none=True for fields that can be null.
+
+    Responses are documented without additionalProperties: false, so
+    a new response field is a compatible (minor) change for clients
+    that validate responses.  Request schemas stay closed.
     """
+
+    class Meta:
+        "Document responses as open to new fields (apispec reads unknown)."
+
+        unknown = EXCLUDE
 
     def on_bind_field(self, field_name, field_obj):
         super().on_bind_field(field_name, field_obj)

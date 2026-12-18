@@ -3,7 +3,7 @@
 Flask app for learning languages by reading. The server-rendered UI
 lives in `lute/` (blueprints registered in `lute/app_factory.py`). The
 JSON api, for separate frontends, lives in `lute/api/` and is mounted
-at `/api`.
+at `/api/v1`.
 
 ## Working rules
 
@@ -59,6 +59,6 @@ at `/api`.
 
 ## Api
 
-The JSON api's notes (layout, contract, spec and checks)
+The JSON api's notes (layout, contract, versions, spec and checks)
 are in `lute/api/CLAUDE.md`. Read them before changing `lute/api/`,
 `tests/api/`, `openapi.json`, `schemathesis.toml` or the api CI job.

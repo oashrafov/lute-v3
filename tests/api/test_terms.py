@@ -18,7 +18,7 @@ def _create(client, language, text, **fields):
     "POST a new term, return the response."
     body = {"languageId": language.id, "text": text}
     body.update(fields)
-    return client.post("/api/terms", json=body)
+    return client.post("/api/v1/terms", json=body)
 
 
 def _term_id(client, language, text, **fields):
@@ -28,7 +28,7 @@ def _term_id(client, language, text, **fields):
 
 
 def _list(client, query=""):
-    response = client.get(f"/api/terms?{query}")
+    response = client.get(f"/api/v1/terms?{query}")
     assert response.status_code == 200, response.json
     return response.json
 
@@ -68,8 +68,8 @@ def test_create_term(client, spanish):
         "image": None,
         "imageUrl": None,
     }
-    assert client.get(f"/api/terms/{body['id']}").json == body
-    parent = client.get(f"/api/terms/lookup?languageId={spanish.id}&text=gato").json
+    assert client.get(f"/api/v1/terms/{body['id']}").json == body
+    parent = client.get(f"/api/v1/terms/lookup?languageId={spanish.id}&text=gato").json
     assert parent["id"] is not None
     assert parent["translation"] == "cats"
 
@@ -84,7 +84,7 @@ def test_parents_are_distinct(client, spanish):
     assert response.json["parents"] == ["Gato"]
     term_id = response.json["id"]
     response = client.patch(
-        f"/api/terms/{term_id}", json={"parents": ["Perro", "perro"]}
+        f"/api/v1/terms/{term_id}", json={"parents": ["Perro", "perro"]}
     )
     assert response.json["parents"] == ["Perro"]
 
@@ -107,7 +107,7 @@ def test_create_term_that_parses_to_an_existing_term_is_409(client, classical_ch
 @pytest.mark.usefixtures("empty_db")
 def test_create_term_in_missing_language_is_404(client, spanish):
     "No such language."
-    response = client.post("/api/terms", json={"languageId": 9999, "text": "x"})
+    response = client.post("/api/v1/terms", json={"languageId": 9999, "text": "x"})
     assert_problem(response, 404)
     assert spanish
 
@@ -131,14 +131,14 @@ def test_create_term_validation(client, spanish, fields, field):
     "Invalid fields are 422s naming the field."
     body = {"languageId": spanish.id, "text": "gato"}
     body.update(fields)
-    response = client.post("/api/terms", json=body)
+    response = client.post("/api/v1/terms", json=body)
     assert_problem(response, 422)
     assert ("json", field) in problem_fields(response)
 
 
 def test_get_missing_term_is_404(client):
     "No such term."
-    assert_problem(client.get("/api/terms/99999"), 404)
+    assert_problem(client.get("/api/v1/terms/99999"), 404)
 
 
 @pytest.mark.usefixtures("empty_db")
@@ -147,7 +147,7 @@ def test_get_term_keeps_status_0(client, spanish):
     term = add_terms(spanish, ["perro"])[0]
     term.status = 0
     db.session.commit()
-    assert client.get(f"/api/terms/{term.id}").json["status"] == 0
+    assert client.get(f"/api/v1/terms/{term.id}").json["status"] == 0
     db.session.refresh(term)
     assert term.status == 0
 
@@ -157,21 +157,22 @@ def test_update_term(client, spanish):
     "Only the given fields change."
     term_id = _term_id(client, spanish, "gato", translation="cat", tags=["a"])
     response = client.patch(
-        f"/api/terms/{term_id}", json={"status": 5, "tags": ["b"], "translation": None}
+        f"/api/v1/terms/{term_id}",
+        json={"status": 5, "tags": ["b"], "translation": None},
     )
     assert response.status_code == 200
     body = response.json
     assert body["status"] == 5
     assert body["tags"] == ["b"]
     assert body["translation"] == ""
-    assert client.patch(f"/api/terms/{term_id}").json == body
+    assert client.patch(f"/api/v1/terms/{term_id}").json == body
 
 
 @pytest.mark.usefixtures("empty_db")
 def test_update_term_text_case_only(client, spanish):
     "The case of the text can change, nothing else."
     term_id = _term_id(client, spanish, "gato")
-    url = f"/api/terms/{term_id}"
+    url = f"/api/v1/terms/{term_id}"
     assert client.patch(url, json={"text": "Gato"}).json["text"] == "Gato"
     response = client.patch(url, json={"text": "gata"})
     assert_problem(response, 422)
@@ -182,18 +183,18 @@ def test_update_term_text_case_only(client, spanish):
 
 def test_update_missing_term_is_404(client):
     "No such term."
-    assert_problem(client.patch("/api/terms/99999", json={"status": 1}), 404)
+    assert_problem(client.patch("/api/v1/terms/99999", json={"status": 1}), 404)
 
 
 @pytest.mark.usefixtures("empty_db")
 def test_delete_term(client, spanish):
     "Gone."
     term_id = _term_id(client, spanish, "gato")
-    response = client.delete(f"/api/terms/{term_id}")
+    response = client.delete(f"/api/v1/terms/{term_id}")
     assert response.status_code == 204
     assert response.data == b""
-    assert_problem(client.get(f"/api/terms/{term_id}"), 404)
-    assert_problem(client.delete(f"/api/terms/{term_id}"), 404)
+    assert_problem(client.get(f"/api/v1/terms/{term_id}"), 404)
+    assert_problem(client.delete(f"/api/v1/terms/{term_id}"), 404)
 
 
 @pytest.mark.usefixtures("empty_db")
@@ -201,17 +202,17 @@ def test_bulk_update(client, spanish):
     "All or nothing."
     ids = [_term_id(client, spanish, t) for t in ("gato", "perro")]
     response = client.post(
-        "/api/terms/bulk-update", json={"ids": ids, "changes": {"status": 99}}
+        "/api/v1/terms/bulk-update", json={"ids": ids, "changes": {"status": 99}}
     )
     assert response.status_code == 204
-    assert {client.get(f"/api/terms/{i}").json["status"] for i in ids} == {99}
+    assert {client.get(f"/api/v1/terms/{i}").json["status"] for i in ids} == {99}
 
     response = client.post(
-        "/api/terms/bulk-update",
+        "/api/v1/terms/bulk-update",
         json={"ids": [ids[0], 99999], "changes": {"status": 1}},
     )
     assert_problem(response, 404)
-    assert client.get(f"/api/terms/{ids[0]}").json["status"] == 99
+    assert client.get(f"/api/v1/terms/{ids[0]}").json["status"] == 99
 
 
 ## Book stats
@@ -226,7 +227,7 @@ def _book_id(language, text):
 
 def _stats_counts(client, book_id):
     "Term counts by status, from the book's stats."
-    response = client.get(f"/api/books/{book_id}/stats")
+    response = client.get(f"/api/v1/books/{book_id}/stats")
     assert response.status_code == 200, response.json
     return {s["status"]: s["wordCount"] for s in response.json if s["wordCount"]}
 
@@ -240,15 +241,15 @@ def test_term_changes_refresh_the_book_stats(client, spanish):
     term_id = _term_id(client, spanish, "gato", status=1)
     assert _stats_counts(client, book_id) == {0: 1, 1: 1}
 
-    client.patch(f"/api/terms/{term_id}", json={"status": 5})
+    client.patch(f"/api/v1/terms/{term_id}", json={"status": 5})
     assert _stats_counts(client, book_id) == {0: 1, 5: 1}
 
     client.post(
-        "/api/terms/bulk-update", json={"ids": [term_id], "changes": {"status": 99}}
+        "/api/v1/terms/bulk-update", json={"ids": [term_id], "changes": {"status": 99}}
     )
     assert _stats_counts(client, book_id) == {0: 1, 99: 1}
 
-    client.delete(f"/api/terms/{term_id}")
+    client.delete(f"/api/v1/terms/{term_id}")
     assert _stats_counts(client, book_id) == {0: 2}
 
 
@@ -270,10 +271,10 @@ def test_bulk_update_to_unknown(client, spanish):
     "Status 0 makes terms unknown again; they keep their other fields."
     term_id = _term_id(client, spanish, "gato", translation="cat")
     response = client.post(
-        "/api/terms/bulk-update", json={"ids": [term_id], "changes": {"status": 0}}
+        "/api/v1/terms/bulk-update", json={"ids": [term_id], "changes": {"status": 0}}
     )
     assert response.status_code == 204
-    term = client.get(f"/api/terms/{term_id}").json
+    term = client.get(f"/api/v1/terms/{term_id}").json
     assert term["status"] == 0
     assert term["translation"] == "cat"
 
@@ -290,7 +291,7 @@ def test_bulk_update_to_unknown(client, spanish):
 )
 def test_bulk_update_validation(client, body, field):
     "Invalid bodies are 422s."
-    response = client.post("/api/terms/bulk-update", json=body)
+    response = client.post("/api/v1/terms/bulk-update", json=body)
     assert_problem(response, 422)
     assert ("json", field) in problem_fields(response)
 
@@ -302,7 +303,7 @@ def test_bulk_update_validation(client, body, field):
 def test_lookup(client, spanish):
     "An existing term, or a new unsaved one."
     term_id = _term_id(client, spanish, "gato")
-    url = f"/api/terms/lookup?languageId={spanish.id}"
+    url = f"/api/v1/terms/lookup?languageId={spanish.id}"
     assert client.get(f"{url}&text=GATO").json["id"] == term_id
     new = client.get(f"{url}&text=perro").json
     assert new["id"] is None
@@ -322,7 +323,7 @@ def test_lookup(client, spanish):
 )
 def test_lookup_errors(client, query, status):
     "Missing language, missing or blank text."
-    assert_problem(client.get(f"/api/terms/lookup?{query}"), status)
+    assert_problem(client.get(f"/api/v1/terms/lookup?{query}"), status)
 
 
 @pytest.mark.usefixtures("empty_db")
@@ -330,18 +331,18 @@ def test_search(client, spanish):
     "Best matches first."
     for t in ("gatito", "gato", "perro"):
         _term_id(client, spanish, t)
-    body = client.get(f"/api/terms/search?languageId={spanish.id}&q=gat").json
+    body = client.get(f"/api/v1/terms/search?languageId={spanish.id}&q=gat").json
     assert [m["text"] for m in body] == ["gatito", "gato"]
     assert set(body[0].keys()) == {"id", "text", "translation", "status"}
-    limited = client.get(f"/api/terms/search?languageId={spanish.id}&q=gat&limit=1")
+    limited = client.get(f"/api/v1/terms/search?languageId={spanish.id}&q=gat&limit=1")
     assert len(limited.json) == 1
 
 
 def _read_book(client, spanish, text):
     "Add a one page book and mark it read."
     data = {"title": "Libro", "text": text, "languageId": spanish.id}
-    book = client.post("/api/books", data=data, content_type="multipart/form-data")
-    url = f"/api/books/{book.json['id']}/pages/1/read"
+    book = client.post("/api/v1/books", data=data, content_type="multipart/form-data")
+    url = f"/api/v1/books/{book.json['id']}/pages/1/read"
     assert client.post(url, json={}).status_code == 204
     return book.json["id"]
 
@@ -350,14 +351,16 @@ def _read_book(client, spanish, text):
 def test_references(client, spanish):
     "Sentences of read pages, the term in bold."
     book_id = _read_book(client, spanish, "Tengo un gato. Hola.")
-    body = client.get(f"/api/terms/references?languageId={spanish.id}&text=gato").json
+    body = client.get(
+        f"/api/v1/terms/references?languageId={spanish.id}&text=gato"
+    ).json
     assert body["text"] == "gato"
     ref = body["inflections"][0]["references"][0]
     assert ref["sentence"] == "Tengo un <b>gato</b>."
     assert ref["bookId"] == book_id
     assert ref["pageNumber"] == 1
 
-    none = client.get(f"/api/terms/references?languageId={spanish.id}&text=perro")
+    none = client.get(f"/api/v1/terms/references?languageId={spanish.id}&text=perro")
     assert none.json == {"text": "perro", "inflections": []}
 
 
@@ -365,7 +368,7 @@ def test_references(client, spanish):
 def test_references_of_text_with_regex_characters(client, spanish):
     "The term text is matched literally."
     _read_book(client, spanish, "Hola (gato).")
-    url = f"/api/terms/references?languageId={spanish.id}&text=gato)."
+    url = f"/api/v1/terms/references?languageId={spanish.id}&text=gato)."
     response = client.get(url)
     assert response.status_code == 200
     sentence = response.json["inflections"][0]["references"][0]["sentence"]
@@ -381,10 +384,10 @@ def test_popup(client, spanish):
     term_id = _term_id(
         client, spanish, "gatos", translation="cats", parents=["gato"], image="g.jpg"
     )
-    lookup = f"/api/terms/lookup?languageId={spanish.id}&text=gato"
+    lookup = f"/api/v1/terms/lookup?languageId={spanish.id}&text=gato"
     parent_id = client.get(lookup).json["id"]
-    client.patch(f"/api/terms/{parent_id}", json={"translation": "cat"})
-    body = client.get(f"/api/terms/{term_id}/popup").json
+    client.patch(f"/api/v1/terms/{parent_id}", json={"translation": "cat"})
+    body = client.get(f"/api/v1/terms/{term_id}/popup").json
     assert body["text"] == "gatos (gato)"
     assert body["translation"] == "cats"
     assert body["parents"] == [
@@ -392,7 +395,7 @@ def test_popup(client, spanish):
     ]
     # The new parent got the term's image.
     assert body["images"] == [
-        {"url": f"/api/userimages/{spanish.id}/g.jpg", "terms": ["gatos", "gato"]}
+        {"url": f"/api/v1/userimages/{spanish.id}/g.jpg", "terms": ["gatos", "gato"]}
     ]
 
 
@@ -400,14 +403,14 @@ def test_popup(client, spanish):
 def test_popup_with_nothing_to_show(client, spanish):
     "Null."
     term_id = _term_id(client, spanish, "gato")
-    response = client.get(f"/api/terms/{term_id}/popup")
+    response = client.get(f"/api/v1/terms/{term_id}/popup")
     assert response.status_code == 200
     assert response.json is None
 
 
 def test_popup_of_missing_term_is_404(client):
     "No such term."
-    assert_problem(client.get("/api/terms/99999/popup"), 404)
+    assert_problem(client.get("/api/v1/terms/99999/popup"), 404)
 
 
 ## Lists
@@ -501,7 +504,7 @@ def test_list_counts_and_pages(client, vocab):
 )
 def test_list_parameter_validation(client, query, field):
     "Invalid parameters are 400s naming the parameter."
-    response = client.get(f"/api/terms?{query}")
+    response = client.get(f"/api/v1/terms?{query}")
     assert_problem(response, 400)
     assert ("query", field) in problem_fields(response)
 
@@ -509,7 +512,7 @@ def test_list_parameter_validation(client, query, field):
 def test_export(client, vocab):
     "All filtered terms, in the term import format."
     assert vocab
-    response = client.get("/api/terms/export?sort=text:asc")
+    response = client.get("/api/v1/terms/export?sort=text:asc")
     assert response.status_code == 200
     assert response.mimetype == "text/csv"
     assert "attachment" in response.headers["Content-Disposition"]
@@ -530,7 +533,7 @@ def test_export(client, vocab):
     assert gatos[1:5] == ["gato", "", "Spanish", ""]
     assert gatos[6:] == ["2", "", ""]
 
-    filtered = client.get("/api/terms/export?q=dog").get_data(as_text=True)
+    filtered = client.get("/api/v1/terms/export?q=dog").get_data(as_text=True)
     assert [r[0] for r in csv.reader(io.StringIO(filtered))] == ["term", "perro"]
 
 
@@ -542,9 +545,9 @@ def test_tags(client, spanish):
     "Tags with their term counts; suggestions are the texts."
     _term_id(client, spanish, "gato", tags=["noun", "pet"])
     _term_id(client, spanish, "perro", tags=["pet"])
-    body = client.get("/api/terms/tags").json
+    body = client.get("/api/v1/terms/tags").json
     assert [(t["text"], t["termCount"]) for t in body] == [("noun", 1), ("pet", 2)]
-    assert client.get("/api/terms/tags/suggestions").json == ["noun", "pet"]
+    assert client.get("/api/v1/terms/tags/suggestions").json == ["noun", "pet"]
 
 
 ## Images
@@ -557,8 +560,8 @@ def test_user_image(client, spanish):
     os.makedirs(image_dir, exist_ok=True)
     with open(os.path.join(image_dir, "g.jpg"), "wb") as f:
         f.write(b"JPEG")
-    response = client.get(f"/api/userimages/{spanish.id}/g.jpg")
+    response = client.get(f"/api/v1/userimages/{spanish.id}/g.jpg")
     assert response.status_code == 200
     assert response.data == b"JPEG"
-    assert_problem(client.get(f"/api/userimages/{spanish.id}/nope.jpg"), 404)
-    assert_problem(client.get(f"/api/userimages/{spanish.id}/../g.jpg"), 404)
+    assert_problem(client.get(f"/api/v1/userimages/{spanish.id}/nope.jpg"), 404)
+    assert_problem(client.get(f"/api/v1/userimages/{spanish.id}/../g.jpg"), 404)

@@ -1,10 +1,13 @@
 """
-The Lute JSON api, mounted at /api.
+The Lute JSON api, mounted at /api/v1.
 
 The api is described by an OpenAPI document generated from the
 flask-smorest blueprints and their marshmallow schemas.  It is served
-at /api/openapi.json and committed as openapi.json at the repo root
+at /api/v1/openapi.json and committed as openapi.json at the repo root
 (see lute.api.spec).  Clients generate their types from it.
+
+The api is versioned separately from Lute (lute.api.versions, and
+docs/api.md for the rules).
 """
 
 from apispec.ext.marshmallow import MarshmallowPlugin
@@ -14,10 +17,16 @@ from flask_smorest.spec.plugins import FlaskPlugin
 from werkzeug.routing import IntegerConverter
 
 from lute.api.errors import (
-    API_PREFIX,
+    API_ROOT,
     LuteApi,
     is_api_request,
     problem_response,
+)
+from lute.api.versions import (
+    API_V1_PREFIX,
+    API_VERSION,
+    add_version_header,
+    get_versions,
 )
 from lute.api.schemas.common import SQLITE_MAX_INT
 from lute.api.settings.routes import bp as settings_bp
@@ -25,9 +34,6 @@ from lute.api.languages.routes import bp as languages_bp
 from lute.api.books.routes import bp as books_bp
 from lute.api.terms.routes import bp as terms_bp, images_bp
 from lute.api.anki.routes import bp as anki_bp
-
-# Version of the api contract.  Bump the major version on breaking changes.
-API_VERSION = "1.0.0"
 
 _SAFE_METHODS = ("GET", "HEAD", "OPTIONS")
 
@@ -55,12 +61,12 @@ def _id_param_schema(converter):
 
 
 class _ApiFlaskPlugin(FlaskPlugin):
-    "Document paths relative to the spec's /api server url."
+    "Document paths relative to the spec's /api/v1 server url."
 
     def path_helper(self, rule, operations, parameters, **kwargs):
         path = super().path_helper(rule, operations, parameters, **kwargs)
-        if path.startswith(API_PREFIX + "/"):
-            path = path[len(API_PREFIX) :]
+        if path.startswith(API_V1_PREFIX + "/"):
+            path = path[len(API_V1_PREFIX) :]
         return path
 
 
@@ -103,14 +109,16 @@ def _configure(app):
             "API_TITLE": "Lute",
             "API_VERSION": API_VERSION,
             "OPENAPI_VERSION": "3.0.3",
-            "OPENAPI_URL_PREFIX": API_PREFIX,
+            "OPENAPI_URL_PREFIX": API_V1_PREFIX,
             "OPENAPI_JSON_PATH": "openapi.json",
             "API_SPEC_OPTIONS": {
-                "servers": [{"url": API_PREFIX}],
+                "servers": [{"url": API_V1_PREFIX}],
                 "info": {
                     "description": (
                         "Lute (Learning Using Texts) api. "
-                        "Errors are application/problem+json (RFC 9457)."
+                        "Errors are application/problem+json (RFC 9457). "
+                        "Versioning, compatibility and deprecation rules: "
+                        "docs/api.md in https://github.com/LuteOrg/lute-v3."
                     )
                 },
             },
@@ -160,5 +168,9 @@ def init_api(app):
     api.register_converter(IdConverter, _id_param_schema)
     for blp in _blueprints():
         api.register_blueprint(blp)
+    app.add_url_rule(
+        f"{API_ROOT}/versions", "api_versions", get_versions, methods=["GET"]
+    )
     app.before_request(_reject_cross_site_writes)
+    app.after_request(add_version_header)
     return api

@@ -1,8 +1,9 @@
 # Lute api (`lute/api/`)
 
 The JSON api for frontends that run separately from Lute, mounted at
-`/api`. The repo-wide rules in the root `CLAUDE.md` (commits,
-linting, running tests) apply here too.
+`/api/v1`. The repo-wide rules in the root `CLAUDE.md` (commits,
+linting, running tests) apply here too. Versioning and compatibility
+rules for clients are in `docs/api.md`.
 
 ## Layout
 
@@ -16,10 +17,12 @@ linting, running tests) apply here too.
   - `filters.py`: LIKE and range conditions;
   - `queries.py`: list query helpers (counts, paging, sorts,
     concatenated lists);
-  - `spec.py`: the app that writes the spec.
+  - `spec.py`: the app that writes the spec;
+  - `versions.py`: `API_VERSION`, `API_DRAFT`, `GET /api/versions`
+    and the `Lute-API-Version` header.
 - Create blueprints with
   `api_blueprint("Terms", __name__, url_prefix="/terms")`. The name is
-  the OpenAPI tag, and `/api` is prepended to the prefix. Register the
+  the OpenAPI tag, and `/api/v1` is prepended to the prefix. Register the
   blueprint in `_blueprints()` in `lute/api/__init__.py`, not in
   `app_factory.py`.
 - Views call the existing domain code (`lute/term/model.py`
@@ -81,6 +84,25 @@ linting, running tests) apply here too.
   headers, and writes whose `Sec-Fetch-Site` is cross-site or
   same-site get 403. Don't add CORS back.
 
+## Versions
+
+Rules for clients are in `docs/api.md`. `lute/api/versions.py` has
+`API_VERSION`, `API_DRAFT`, `GET /api/versions` (outside every major)
+and the `Lute-API-Version` header.
+
+- When `openapi.json` changes, bump `API_VERSION`: the minor for
+  additions, the patch for changes that don't change what clients can
+  send or get. Then run `inv openapi` again and add an entry to the
+  changelog in `docs/api.md`. Never break v1: removing, renaming,
+  retyping, newly required inputs or tighter validation need a new
+  major (`/api/v2`) served next to v1. While `API_DRAFT` is `True`
+  (until the api ships in a Lute release), v1 may still change and
+  CI only reports. After that, CI fails on breaking changes (oasdiff)
+  and on a missing bump (`scripts/api_version_check.py`).
+- Response schemas (`OutSchema`) don't document
+  `additionalProperties: false`, so new response fields are
+  compatible. Keep it that way. Request schemas stay closed.
+
 ## Spec and checks
 
 After any api change, do all of these before committing. The api CI
@@ -90,8 +112,9 @@ and pull request:
 1. `inv openapi` (that is,
    `flask --app lute.api.spec openapi write openapi.json`), and commit
    `openapi.json`. CI fails when it's stale.
-2. `pytest tests/api`.
-3. schemathesis against the running api (below).
+2. The version bump, if `openapi.json` changed (see Versions).
+3. `pytest tests/api`.
+4. schemathesis against the running api (below).
 
 Details:
 
@@ -105,7 +128,7 @@ Details:
   1. Start `python -m lute.main --local --port 5001` with a test
      config.
   2. Run
-     `schemathesis run http://localhost:5001/api/openapi.json --checks all --max-examples 20 --seed 1`.
+     `schemathesis run http://localhost:5001/api/v1/openapi.json --checks all --max-examples 20 --seed 1`.
      Use a few seeds locally.
 - Fix the server errors and spec mismatches that schemathesis finds.
   Add an exception to `schemathesis.toml` only for expected behaviour,

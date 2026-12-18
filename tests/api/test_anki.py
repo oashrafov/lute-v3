@@ -26,7 +26,7 @@ def _spec(**fields):
 
 
 def _create(client, **fields):
-    return client.post("/api/anki/specs", json=_spec(**fields))
+    return client.post("/api/v1/anki/specs", json=_spec(**fields))
 
 
 def _spec_id(client, **fields):
@@ -53,8 +53,8 @@ def test_create_spec(client):
         "criteria": "",
         "active": True,
     }
-    assert client.get(f"/api/anki/specs/{body['id']}").json == body
-    assert client.get("/api/anki/specs").json == [body]
+    assert client.get(f"/api/v1/anki/specs/{body['id']}").json == body
+    assert client.get("/api/v1/anki/specs").json == [body]
 
 
 @pytest.mark.usefixtures("empty_db")
@@ -89,24 +89,24 @@ def test_create_spec_validation(client, fields, field):
     response = _create(client, **fields)
     assert_problem(response, 422)
     assert ("json", field) in problem_fields(response)
-    assert client.get("/api/anki/specs").json == []
+    assert client.get("/api/v1/anki/specs").json == []
 
 
 @pytest.mark.usefixtures("empty_db")
 def test_update_spec(client):
     "Only the given fields change."
     spec_id = _spec_id(client)
-    before = client.get(f"/api/anki/specs/{spec_id}").json
+    before = client.get(f"/api/v1/anki/specs/{spec_id}").json
     changes = {
         "criteria": "status<=3",
         "active": False,
         "fieldMapping": {"Front": "{ term }"},
     }
-    response = client.patch(f"/api/anki/specs/{spec_id}", json=changes)
+    response = client.patch(f"/api/v1/anki/specs/{spec_id}", json=changes)
     assert response.status_code == 200, response.json
     assert response.json == {**before, **changes}
 
-    response = client.patch(f"/api/anki/specs/{spec_id}")
+    response = client.patch(f"/api/v1/anki/specs/{spec_id}")
     assert response.status_code == 200, response.json
     assert response.json == {**before, **changes}
 
@@ -116,25 +116,25 @@ def test_update_spec_errors(client):
     "Missing, a taken name, invalid criteria; a spec keeps its own name."
     spec_id = _spec_id(client)
     other_id = _spec_id(client, name="Other")
-    assert_problem(client.patch("/api/anki/specs/99999", json={}), 404)
-    url = f"/api/anki/specs/{other_id}"
+    assert_problem(client.patch("/api/v1/anki/specs/99999", json={}), 404)
+    url = f"/api/v1/anki/specs/{other_id}"
     assert_problem(client.patch(url, json={"name": "Basic cards"}), 409)
     assert client.patch(url, json={"name": "Other"}).status_code == 200
     response = client.patch(url, json={"criteria": "("})
     assert_problem(response, 422)
     assert problem_fields(response) == {("json", "criteria")}
-    assert client.get(f"/api/anki/specs/{spec_id}").json["name"] == "Basic cards"
+    assert client.get(f"/api/v1/anki/specs/{spec_id}").json["name"] == "Basic cards"
 
 
 @pytest.mark.usefixtures("empty_db")
 def test_delete_spec(client):
     "Gone."
     spec_id = _spec_id(client)
-    response = client.delete(f"/api/anki/specs/{spec_id}")
+    response = client.delete(f"/api/v1/anki/specs/{spec_id}")
     assert response.status_code == 204
-    assert client.get("/api/anki/specs").json == []
-    assert_problem(client.get(f"/api/anki/specs/{spec_id}"), 404)
-    assert_problem(client.delete(f"/api/anki/specs/{spec_id}"), 404)
+    assert client.get("/api/v1/anki/specs").json == []
+    assert_problem(client.get(f"/api/v1/anki/specs/{spec_id}"), 404)
+    assert_problem(client.delete(f"/api/v1/anki/specs/{spec_id}"), 404)
 
 
 @pytest.mark.usefixtures("empty_db")
@@ -144,7 +144,7 @@ def test_validate_specs(client):
     bad = _spec_id(client, name="Bad", deckName="Nope", fieldMapping={"X": "{ term }"})
     _spec_id(client, name="Inactive", deckName="Nope", active=False)
 
-    response = client.post("/api/anki/specs/validate", json=_ANKI)
+    response = client.post("/api/v1/anki/specs/validate", json=_ANKI)
     assert response.status_code == 200, response.json
     assert [e["specId"] for e in response.json] == [bad]
     errors = response.json[0]["errors"]
@@ -173,9 +173,9 @@ def test_cards(client, spanish):
         **_ANKI,
         "termIds": [gato.id, perro.id],
         "sentences": [{"termId": gato.id, "sentence": "Un gato negro."}],
-        "baseUrl": "http://localhost:5173/api",
+        "baseUrl": "http://localhost:5173/api/v1",
     }
-    response = client.post("/api/anki/cards", json=body)
+    response = client.post("/api/v1/anki/cards", json=body)
     assert response.status_code == 200, response.json
     cards = {(c["termId"], c["exportName"]): c["action"] for c in response.json}
     assert set(cards) == {(gato.id, "Basic cards"), (gato.id, "All"), (perro.id, "All")}
@@ -200,13 +200,13 @@ def test_card_images_are_downloaded_from_the_base_url(client, spanish):
     db.session.commit()
     _spec_id(client, fieldMapping={"Front": "{ term }", "Picture": "{ image }"})
 
-    body = {**_ANKI, "termIds": [gato.id], "baseUrl": "http://localhost:5173/api/"}
-    response = client.post("/api/anki/cards", json=body)
+    body = {**_ANKI, "termIds": [gato.id], "baseUrl": "http://localhost:5173/api/v1/"}
+    response = client.post("/api/v1/anki/cards", json=body)
     assert response.status_code == 200, response.json
     actions = response.json[0]["action"]["params"]["actions"]
     store = [a for a in actions if a["action"] == "storeMediaFile"]
     assert store[0]["params"]["url"] == (
-        f"http://localhost:5173/api/userimages/{spanish.id}/gato.jpg"
+        f"http://localhost:5173/api/v1/userimages/{spanish.id}/gato.jpg"
     )
 
 
@@ -215,8 +215,8 @@ def test_cards_with_specs_that_dont_match_anki_is_409(client, spanish):
     "The specs must be valid for the user's Anki."
     gato = add_terms(spanish, ["gato"])[0]
     _spec_id(client, deckName="Nope")
-    body = {**_ANKI, "termIds": [gato.id], "baseUrl": "http://localhost/api"}
-    body_response = client.post("/api/anki/cards", json=body)
+    body = {**_ANKI, "termIds": [gato.id], "baseUrl": "http://localhost/api/v1"}
+    body_response = client.post("/api/v1/anki/cards", json=body)
     problem = assert_problem(body_response, 409)
     assert 'No deck name "Nope"' in problem["detail"]
 
@@ -225,8 +225,8 @@ def test_cards_with_specs_that_dont_match_anki_is_409(client, spanish):
 def test_cards_of_missing_terms_is_404(client, spanish):
     "Every term must exist."
     gato = add_terms(spanish, ["gato"])[0]
-    body = {**_ANKI, "termIds": [gato.id, 99999], "baseUrl": "http://localhost/api"}
-    assert_problem(client.post("/api/anki/cards", json=body), 404)
+    body = {**_ANKI, "termIds": [gato.id, 99999], "baseUrl": "http://localhost/api/v1"}
+    assert_problem(client.post("/api/v1/anki/cards", json=body), 404)
 
 
 @pytest.mark.parametrize(
@@ -235,7 +235,7 @@ def test_cards_of_missing_terms_is_404(client, spanish):
         ({"termIds": []}, "termIds"),
         ({"termIds": [0]}, "termIds.0"),
         ({"baseUrl": "localhost"}, "baseUrl"),
-        ({"baseUrl": "ftp://localhost/api"}, "baseUrl"),
+        ({"baseUrl": "ftp://localhost/api/v1"}, "baseUrl"),
         ({"sentences": [{"termId": 1}]}, "sentences.0.sentence"),
         ({"deckNames": "Spanish"}, "deckNames"),
         ({"noteTypes": {"Basic": "Front"}}, "noteTypes.Basic.value"),
@@ -243,7 +243,7 @@ def test_cards_of_missing_terms_is_404(client, spanish):
 )
 def test_cards_validation(client, fields, field):
     "Invalid fields are 422s naming the field."
-    body = {**_ANKI, "termIds": [1], "baseUrl": "http://localhost/api", **fields}
-    response = client.post("/api/anki/cards", json=body)
+    body = {**_ANKI, "termIds": [1], "baseUrl": "http://localhost/api/v1", **fields}
+    response = client.post("/api/v1/anki/cards", json=body)
     assert_problem(response, 422)
     assert ("json", field) in problem_fields(response)

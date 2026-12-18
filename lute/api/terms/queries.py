@@ -18,6 +18,7 @@ from lute.api.queries import (
     split_list,
 )
 from lute.api.schemas.common import text_direction
+from lute.api.versions import API_V1_PREFIX
 
 # WoCreated isn't mapped by the Term model.  It holds UTC times.
 _words = table(
@@ -38,7 +39,7 @@ _images = TermImage.__table__
 
 def image_url(language_id, image):
     "Url of a term image."
-    return None if not image else f"/api/userimages/{language_id}/{image}"
+    return None if not image else f"{API_V1_PREFIX}/userimages/{language_id}/{image}"
 
 
 def _parent_lists():
